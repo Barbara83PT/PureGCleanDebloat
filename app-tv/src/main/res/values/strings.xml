@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">PureG Clean Debloat</string>
+    <string name="app_menu_close">Close</string>
+    <string name="common_active">Active</string>
+    <string name="dw_qa_expander_badge_open">Open</string>
+    <string name="settings_nav_cleanyourtv">Debloat &amp; Optimization</string>
+    <string name="settings_restore_stock_action">Switch</string>
+    <string name="watch_next_diag_none">none</string>
+
+    <string name="companion_subtitle_standalone">ADB Wireless Engine, Reversible Debloat &amp; PureG Launcher Companion</string>
+    <string name="companion_tab_overview">Optimization</string>
+    <string name="companion_tab_packages">Manual Packages</string>
+    <string name="companion_tab_home">Home &amp; Launcher</string>
+    <string name="companion_tab_adb">ADB &amp; Updates</string>
+    <string name="companion_launcher_connected">PureG Launcher verified (%1$s)</string>
+    <string name="companion_launcher_missing">PureG Launcher not installed</string>
+    <string name="companion_open_launcher">Open PureG Launcher</string>
+    <string name="companion_home_section_title">Default Home &amp; Recovery Guard</string>
+    <string name="companion_home_section_desc">Pin PureG Launcher as default Home via ADB, repair Google TV recovery conflicts, or safely restore the stock launcher.</string>
+    <string name="companion_pin_pureg_home">Pin PureG Launcher as Home</string>
+    <string name="companion_repair_recovery">Repair Google TV Recovery Conflict</string>
+    <string name="companion_repair_done">Recovery conflict repaired via ADB.</string>
+    <string name="companion_repair_not_needed">No Google TV recovery conflict detected.</string>
+    <string name="companion_grant_tv_listings">Grant TV Listings Permission</string>
+    <string name="companion_grant_tv_listings_done">READ_TV_LISTINGS granted to PureG Launcher.</string>
+    <string name="companion_grant_tv_listings_failed">Could not grant READ_TV_LISTINGS automatically.</string>
+    <string name="companion_watch_next_adb_disconnected">ADB disconnected (%1$s)</string>
+    <string name="companion_watch_next_adb_connected">ADB (%1$s): %2$d Watch Next [%3$s], %4$d Preview [%5$s]</string>
+
+    <string name="appearance_title">Appearance</string>
+    <string name="appearance_theme_visual_title">Visual theme</string>
+    <string name="appearance_theme_material">Material</string>
+    <string name="appearance_theme_glass">Glass</string>
+    <string name="appearance_theme_nothing">Nothing</string>
+    <string name="appearance_day_night_title">Night / Day mode</string>
+    <string name="appearance_day_night_auto">Automatic</string>
+    <string name="appearance_day_night_day">Day</string>
+    <string name="appearance_day_night_night">Night</string>
+</resources>

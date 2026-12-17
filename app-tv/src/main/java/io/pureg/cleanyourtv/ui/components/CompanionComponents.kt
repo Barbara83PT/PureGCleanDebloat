@@ -1,0 +1,475 @@
+package io.pureg.cleanyourtv.ui.components
+
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.tv.material3.Border
+import androidx.tv.material3.ClickableSurfaceDefaults
+import androidx.tv.material3.Icon
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.SelectableSurfaceDefaults
+import androidx.tv.material3.Surface
+import androidx.tv.material3.SurfaceDefaults
+import androidx.tv.material3.Text
+import io.pureg.cleanyourtv.ui.theme.LocalPureGVisualScheme
+import io.pureg.cleanyourtv.ui.theme.LocalUltraLightMode
+import io.pureg.cleanyourtv.ui.theme.TvFocusDefaults
+import io.pureg.cleanyourtv.ui.themes.glass.tvGlassSurface
+import io.pureg.cleanyourtv.ui.themes.nothing.nothingDotMatrixBackground
+
+@Composable
+fun PureGTvDialog(
+    onDismissRequest: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    Dialog(
+        onDismissRequest = onDismissRequest,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Box(
+            modifier = Modifier.padding(horizontal = 48.dp, vertical = 28.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            content()
+        }
+    }
+}
+
+/** Shell de painel de diálogo por perfil (Material sheet tonal; Glass vidro + especular; Nothing dot-matrix). */
+@Composable
+fun PureGGlassDialogSurface(
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val scheme = LocalPureGVisualScheme.current
+    val ultraLight = LocalUltraLightMode.current
+    val radius = if (scheme.profile.isGlass) 28.dp else scheme.cardRadius
+    val shape = RoundedCornerShape(radius)
+
+    val shellModifier = when {
+        scheme.profile.isGlass -> Modifier.tvGlassSurface(
+            baseColor = scheme.sheetSurface,
+            specularColor = scheme.glassTopSpecular,
+            borderColor = scheme.sheetBorder,
+            cornerRadius = radius,
+            ultraLight = ultraLight,
+        )
+
+        scheme.profile.isNothing -> Modifier
+            .clip(shape)
+            .background(scheme.sheetSurface, shape)
+            .then(
+                if (!ultraLight) {
+                    Modifier.nothingDotMatrixBackground(
+                        enabled = true,
+                        dotColor = scheme.onSurface.copy(alpha = 0.06f),
+                    )
+                } else {
+                    Modifier
+                },
+            )
+
+        else -> Modifier.background(scheme.sheetSurface, shape)
+    }
+
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .then(shellModifier),
+        contentAlignment = Alignment.TopStart,
+    ) {
+        content()
+    }
+}
+
+@Composable
+fun PureGStatusPill(
+    text: String,
+    containerColor: Color,
+    contentColor: Color,
+    modifier: Modifier = Modifier,
+    maxLines: Int = 1,
+) {
+    val scheme = LocalPureGVisualScheme.current
+    val shape = if (scheme.profile.isNothing) {
+        RoundedCornerShape(scheme.chipRadius)
+    } else {
+        RoundedCornerShape(999.dp)
+    }
+    Box(
+        modifier = modifier
+            .background(containerColor, shape)
+            .padding(horizontal = 12.dp, vertical = 5.dp),
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 12.sp,
+            ),
+            color = contentColor,
+            maxLines = maxLines,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+fun PureGFilterChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = LocalPureGVisualScheme.current
+    val shape = if (scheme.profile.isGlass) {
+        TvFocusDefaults.PureGPillShape
+    } else {
+        RoundedCornerShape(scheme.chipRadius)
+    }
+    Surface(
+        selected = selected,
+        onClick = onClick,
+        modifier = modifier,
+        shape = SelectableSurfaceDefaults.shape(shape = shape),
+        colors = TvFocusDefaults.chipColors(),
+        border = TvFocusDefaults.chipBorder(shape = shape),
+        scale = TvFocusDefaults.chipScale(),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge.copy(
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            ),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+        )
+    }
+}
+
+@Composable
+fun PureGSectionCard(
+    title: String,
+    description: String,
+    modifier: Modifier = Modifier,
+    @DrawableRes iconRes: Int? = null,
+    iconVector: ImageVector? = null,
+    accentColor: Color? = null,
+    onClick: (() -> Unit)? = null,
+) {
+    val scheme = LocalPureGVisualScheme.current
+    val accent = accentColor ?: scheme.primary
+    val shape = RoundedCornerShape(scheme.cardRadius)
+    val content: @Composable () -> Unit = {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            if (iconRes != null || iconVector != null) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .background(accent.copy(alpha = 0.16f), RoundedCornerShape(scheme.controlRadius)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (iconRes != null) {
+                        Icon(
+                            painter = painterResource(id = iconRes),
+                            contentDescription = null,
+                            tint = accent,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    } else if (iconVector != null) {
+                        Icon(
+                            imageVector = iconVector,
+                            contentDescription = null,
+                            tint = accent,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = scheme.onSurface,
+                )
+                if (description.isNotBlank()) {
+                    Text(
+                        text = description,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = scheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+
+    if (onClick != null) {
+        Surface(
+            onClick = onClick,
+            modifier = modifier.fillMaxWidth(),
+            shape = ClickableSurfaceDefaults.shape(shape = shape),
+            colors = TvFocusDefaults.cardColors(),
+            border = TvFocusDefaults.cardBorder(shape = shape),
+            scale = TvFocusDefaults.cardScale(isListRow = true),
+            glow = TvFocusDefaults.cardGlow(),
+        ) {
+            content()
+        }
+    } else {
+        Surface(
+            modifier = modifier.fillMaxWidth(),
+            shape = shape,
+            colors = SurfaceDefaults.colors(
+                containerColor = scheme.cardSurface,
+                contentColor = scheme.onSurface,
+            ),
+            border = Border(
+                border = BorderStroke(1.dp, scheme.sheetBorder),
+                shape = shape,
+            ),
+        ) {
+            content()
+        }
+    }
+}
+
+@Composable
+fun PureGActionRowCard(
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    @DrawableRes iconRes: Int? = null,
+    iconVector: ImageVector? = null,
+    trailingText: String? = null,
+    accentColor: Color? = null,
+    titleMaxLines: Int = 2,
+) {
+    val scheme = LocalPureGVisualScheme.current
+    val accent = accentColor ?: scheme.primary
+    val shape = RoundedCornerShape(scheme.cardRadius)
+    Surface(
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth(),
+        shape = ClickableSurfaceDefaults.shape(shape = shape),
+        colors = TvFocusDefaults.cardColors(),
+        border = TvFocusDefaults.cardBorder(shape = shape),
+        scale = TvFocusDefaults.cardScale(isListRow = true),
+        glow = TvFocusDefaults.cardGlow(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            if (iconRes != null || iconVector != null) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .background(accent.copy(alpha = 0.16f), RoundedCornerShape(scheme.controlRadius)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (iconRes != null) {
+                        Icon(
+                            painter = painterResource(id = iconRes),
+                            contentDescription = null,
+                            tint = accent,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    } else if (iconVector != null) {
+                        Icon(
+                            imageVector = iconVector,
+                            contentDescription = null,
+                            tint = accent,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = scheme.onSurface,
+                    maxLines = titleMaxLines,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (subtitle.isNotBlank()) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (trailingText != null) {
+                PureGStatusPill(
+                    text = trailingText,
+                    containerColor = scheme.surfaceContainerHigh,
+                    contentColor = scheme.primary,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun PureGTvTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+    keyboardType: KeyboardType = KeyboardType.Text,
+    onImeDone: () -> Unit = {},
+    isError: Boolean = false,
+    isSecret: Boolean = false,
+) {
+    val scheme = LocalPureGVisualScheme.current
+    var wrapperFocused by remember { mutableStateOf(false) }
+    var isEditing by remember { mutableStateOf(false) }
+    val inputFocusRequester = remember { FocusRequester() }
+    val wrapperFocusRequester = remember { FocusRequester() }
+    val shape = RoundedCornerShape(scheme.controlRadius)
+
+    LaunchedEffect(isEditing) {
+        if (isEditing) {
+            runCatching { inputFocusRequester.requestFocus() }
+        }
+    }
+
+    Surface(
+        onClick = { isEditing = true },
+        modifier = modifier
+            .focusRequester(wrapperFocusRequester)
+            .onFocusChanged { wrapperFocused = it.isFocused }
+            .onPreviewKeyEvent { event ->
+                if (isEditing && event.key == Key.Back && event.type == KeyEventType.KeyUp) {
+                    isEditing = false
+                    runCatching { wrapperFocusRequester.requestFocus() }
+                    return@onPreviewKeyEvent true
+                }
+                false
+            },
+        shape = ClickableSurfaceDefaults.shape(shape = shape),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = scheme.cardSurface,
+            contentColor = scheme.onSurface,
+            focusedContainerColor = scheme.itemFocusedBg,
+            focusedContentColor = scheme.itemFocusedText,
+        ),
+        border = ClickableSurfaceDefaults.border(
+            border = Border(
+                border = BorderStroke(1.dp, if (isError) scheme.error else scheme.sheetBorder),
+                shape = shape,
+            ),
+            focusedBorder = Border(
+                border = BorderStroke(
+                    scheme.focusBorderWidth,
+                    if (isError) scheme.error else scheme.itemFocusedBorder,
+                ),
+                shape = shape,
+            ),
+        ),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.0f),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            val focusedContentColor = if (wrapperFocused) scheme.itemFocusedText else scheme.onSurface
+            if (value.isEmpty()) {
+                Text(
+                    text = placeholder,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = if (wrapperFocused) scheme.focusSubtext else scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                singleLine = true,
+                enabled = isEditing,
+                visualTransformation = if (isSecret) PasswordVisualTransformation() else VisualTransformation.None,
+                cursorBrush = SolidColor(if (wrapperFocused) scheme.itemFocusedText else scheme.primary),
+                textStyle = MaterialTheme.typography.bodyLarge.copy(color = focusedContentColor),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = keyboardType,
+                    imeAction = ImeAction.Done,
+                ),
+                keyboardActions = KeyboardActions(
+                    onDone = {
+                        isEditing = false
+                        runCatching { wrapperFocusRequester.requestFocus() }
+                        onImeDone()
+                    },
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(inputFocusRequester),
+            )
+        }
+    }
+}

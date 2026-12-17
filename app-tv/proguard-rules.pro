@@ -1,0 +1,23 @@
+-keepattributes *Annotation*,SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile
+-dontwarn javax.annotation.**
+
+# Regras R8 para o motor ADB com TLS 1.3 Conscrypt
+-keep class org.conscrypt.NativeCrypto { *; }
+-keep class org.conscrypt.OpenSSLProvider { *; }
+-keep class org.conscrypt.Conscrypt { *; }
+-keep class org.conscrypt.Platform { *; }
+-keep class org.conscrypt.NativeSsl { *; }
+-keep class org.conscrypt.NativeSsl$BioWrapper { *; }
+-keep class org.conscrypt.NativeRef** { *; }
+-keep class org.conscrypt.OpenSSLContextImpl** { *; }
+-keep class org.conscrypt.AbstractConscryptSocket { *; }
+-keep class org.conscrypt.ConscryptFileDescriptorSocket { *; }
+-keep class org.conscrypt.ConscryptEngineSocket { *; }
+-keep class org.conscrypt.TrustManagerImpl { *; }
+-keep class org.conscrypt.OpenSSLX509Certificate** { *; }
+-keep class org.conscrypt.OpenSSLKey** { *; }
+-keep class org.conscrypt.SSLParametersImpl { *; }
+-keep class org.conscrypt.NativeConstants { *; }
+-keepnames class org.conscrypt.**
+-dontwarn org.conscrypt.**

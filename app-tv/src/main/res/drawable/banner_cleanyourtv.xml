@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="0"
+                android:startColor="#0B1020"
+                android:centerColor="#283593"
+                android:endColor="#4F118C" />
+            <corners android:radius="16dp" />
+        </shape>
+    </item>
+    <item
+        android:drawable="@drawable/ic_pureg_cleandebloat_fg"
+        android:width="120dp"
+        android:height="120dp"
+        android:gravity="center" />
+</layer-list>

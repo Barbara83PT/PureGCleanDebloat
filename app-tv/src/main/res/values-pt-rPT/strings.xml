@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">PureG Clean Debloat</string>
+    <string name="app_menu_close">Fechar</string>
+    <string name="common_active">Ativo</string>
+    <string name="dw_qa_expander_badge_open">Aberto</string>
+    <string name="settings_nav_cleanyourtv">Debloat &amp; Otimização</string>
+    <string name="settings_restore_stock_action">Trocar</string>
+    <string name="watch_next_diag_none">nenhum</string>
+
+    <string name="companion_subtitle_standalone">Motor ADB sem fios, otimização reversível e complemento da PureG Launcher</string>
+    <string name="companion_tab_overview">Otimização</string>
+    <string name="companion_tab_packages">Pacotes Manuais</string>
+    <string name="companion_tab_home">Botão Home</string>
+    <string name="companion_tab_adb">ADB &amp; Atualizações</string>
+    <string name="companion_launcher_connected">PureG Launcher verificada (%1$s)</string>
+    <string name="companion_launcher_missing">PureG Launcher não instalada</string>
+    <string name="companion_open_launcher">Abrir PureG Launcher</string>
+    <string name="companion_home_section_title">Ecrã Inicial Padrão &amp; Proteção Google TV</string>
+    <string name="companion_home_section_desc">Fixe a PureG Launcher como ecrã inicial por ADB, repare conflitos de recuperação Google TV ou volte à launcher original.</string>
+    <string name="companion_pin_pureg_home">Fixar PureG Launcher no Botão Home</string>
+    <string name="companion_repair_recovery">Reparar Conflito de Recuperação Google TV</string>
+    <string name="companion_repair_done">Conflito de recuperação reparado via ADB.</string>
+    <string name="companion_repair_not_needed">Nenhum conflito de recuperação Google TV detetado.</string>
+    <string name="companion_grant_tv_listings">Conceder permissão Watch Next</string>
+    <string name="companion_grant_tv_listings_done">Permissão READ_TV_LISTINGS concedida à PureG Launcher.</string>
+    <string name="companion_grant_tv_listings_failed">Não foi possível conceder READ_TV_LISTINGS automaticamente.</string>
+    <string name="companion_watch_next_adb_disconnected">ADB desligado (%1$s)</string>
+    <string name="companion_watch_next_adb_connected">ADB (%1$s): %2$d Continuar a ver [%3$s], %4$d Pré-visualização [%5$s]</string>
+
+    <string name="appearance_title">Aparência</string>
+    <string name="appearance_theme_visual_title">Tema visual</string>
+    <string name="appearance_theme_material">Material</string>
+    <string name="appearance_theme_glass">Glass</string>
+    <string name="appearance_theme_nothing">Nothing</string>
+    <string name="appearance_day_night_title">Modo Noite/Dia</string>
+    <string name="appearance_day_night_auto">Automático</string>
+    <string name="appearance_day_night_day">Dia</string>
+    <string name="appearance_day_night_night">Noite</string>
+</resources>

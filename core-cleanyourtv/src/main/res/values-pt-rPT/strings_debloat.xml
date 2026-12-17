@@ -1,0 +1,260 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cleanyourtv_dialog_title">PureG Clean Debloat e Motor ADB Local</string>
+    <string name="cleanyourtv_dialog_subtitle">Otimização reversível do sistema com ADB embutido e lista Gathin23/cleanyourtv</string>
+
+    <string name="adb_status_connected">Ligado (%1$s)</string>
+    <string name="adb_status_awaiting_auth">A aguardar autorização RSA no ecrã</string>
+    <string name="adb_status_disconnected">Desligado</string>
+    <string name="adb_status_connecting">A ligar ao ADB local…</string>
+    <string name="adb_endpoint_format">Endereço: %1$s</string>
+    <string name="adb_key_fingerprint_format">Chave RSA SHA-256: %1$s</string>
+    <string name="adb_test_connection">Testar Ligação</string>
+    <string name="adb_write_secure_granted">WRITE_SECURE_SETTINGS auto-concedida</string>
+    <string name="adb_write_secure_pending">WRITE_SECURE_SETTINGS será concedida na primeira ligação ADB</string>
+
+    <string name="adb_wizard_title">Assistente de Configuração ADB Local</string>
+    <string name="adb_wizard_step_1">1. Aceda a Definições do Sistema &gt; Preferências do Dispositivo &gt; Acerca e prima OK 7 vezes em Compilação para ativar Opções de Programador.</string>
+    <string name="adb_wizard_step_2">2. Nas Opções de Programador, ative Depuração USB e/ou Depuração de Rede / Sem Fios.</string>
+    <string name="adb_wizard_step_3">3. Prima Testar Ligação abaixo e aceite «Permitir sempre» no pedido de chave RSA.</string>
+    <string name="adb_wizard_open_dev_options">Abrir Definições do Sistema</string>
+
+    <string name="adb_wireless_section_title">Fallback Depuração sem Fios (Android 11+)</string>
+    <string name="adb_wireless_discover_mdns">Detetar via mDNS</string>
+    <string name="adb_wireless_discovered_ports">Portas TLS detetadas: %1$s</string>
+    <string name="adb_wireless_port_label">Porta de emparelhamento</string>
+    <string name="adb_wireless_code_label">Código de 6 dígitos</string>
+    <string name="adb_wireless_pair_button">Emparelhar ADB sem Fios</string>
+    <string name="adb_wireless_pair_success">Emparelhamento ADB sem fios concluído. A ligar…</string>
+    <string name="adb_wireless_pair_failed">Falha no emparelhamento sem fios. Verifique a porta e o código.</string>
+    <string name="adb_wireless_invalid_input">Introduza uma porta válida (1024-65535) e o código de 6 dígitos.</string>
+
+    <string name="cleanyourtv_sync_button">Sincronizar CleanYourTV</string>
+    <string name="cleanyourtv_sync_status_synced">Commit %1$s · %2$d perfis carregados</string>
+    <string name="cleanyourtv_sync_status_offline">Lista offline de base · %1$d perfis</string>
+    <string name="cleanyourtv_sync_failed">Não foi possível sincronizar com o GitHub; a usar cache local.</string>
+
+    <string name="cleanyourtv_mode_auto">Modo Automático</string>
+    <string name="cleanyourtv_mode_custom">Modo Personalizado</string>
+
+    <string name="cleanyourtv_auto_device_summary">Equipamento: %1$s %2$s (%3$s) · Plataforma: %4$s</string>
+    <string name="cleanyourtv_auto_platform_google_tv">Google TV</string>
+    <string name="cleanyourtv_auto_platform_android_tv">Android TV</string>
+    <string name="cleanyourtv_auto_recommended_count">%1$d pacote(s) seguros recomendados prontos a desativar (%2$d já desativados)</string>
+    <string name="cleanyourtv_auto_nothing_to_disable">Todos os pacotes seguros do CleanYourTV para este dispositivo já estão desativados.</string>
+    <string name="cleanyourtv_auto_list_format">Lista segura ativa: %1$s · %2$s</string>
+    <string name="cleanyourtv_auto_apply">Aplicar Otimizações Recomendadas</string>
+    <string name="cleanyourtv_restore_all">Restaurar Tudo (%1$d)</string>
+    <string name="cleanyourtv_restore_all_desc">Reativa %1$d pacote(s) desativado(s) via pm enable mantendo a launcher atual</string>
+    <string name="cleanyourtv_progress_format">A processar %1$d de %2$d: %3$s</string>
+    <string name="cleanyourtv_action_completed">Operação concluída (%1$d pacote(s) atualizado(s)).</string>
+    <string name="cleanyourtv_action_requires_adb">Ligue primeiro o ADB local antes de alterar pacotes.</string>
+
+    <string name="cleanyourtv_filter_all">Todos</string>
+    <string name="cleanyourtv_filter_recommended">Recomendados</string>
+    <string name="cleanyourtv_filter_disabled">Já Desativados</string>
+    <string name="cleanyourtv_custom_variants_title">Listas disponíveis para este equipamento:</string>
+    <string name="cleanyourtv_variant_chip_safest">%1$s · Mais segura (%2$d)</string>
+    <string name="cleanyourtv_variant_chip_format">%1$s (%2$d)</string>
+    <string name="cleanyourtv_custom_mark_variant">Marcar pacotes desta lista</string>
+    <string name="cleanyourtv_badge_recommended">Recomendado</string>
+    <string name="cleanyourtv_badge_disabled">Desativado</string>
+    <string name="cleanyourtv_custom_hint">Marque para desativar ou desmarque para reativar. Prima «Aplicar Seleção» para confirmar.</string>
+    <string name="cleanyourtv_custom_apply">Aplicar Seleção</string>
+    <string name="cleanyourtv_custom_empty">Nenhum pacote corresponde a este filtro.</string>
+    <string name="cleanyourtv_loading_packages">A ler pacotes instalados via ADB…</string>
+
+    <string name="pkg_role_telemetry">Serviço de diagnóstico, telemetria ou recolha de utilização</string>
+    <string name="pkg_role_ads">Serviço de publicidade, recomendações ou conteúdo patrocinado</string>
+    <string name="pkg_role_stock_launcher">Componente da launcher original do fabricante</string>
+    <string name="pkg_role_oem_bloat">Aplicação opcional pré-instalada do fabricante (bloatware)</string>
+    <string name="pkg_role_google_media">Serviço opcional de multimédia ou assistente Google TV</string>
+    <string name="pkg_role_system_service">Serviço do sistema ou componente do fabricante</string>
+
+    <string name="restore_stock_dialog_title">Voltar à Launcher Stock</string>
+    <string name="restore_stock_dialog_question">Deseja reativar todas as aplicações/serviços desativados pelo CleanYourTV ou voltar à launcher stock mantendo as otimizações atuais?</string>
+    <string name="restore_stock_option_reenable_all">Reativar tudo e voltar à launcher stock</string>
+    <string name="restore_stock_option_reenable_all_desc">Reativa %1$d pacote(s) via pm enable e restaura a launcher original como ecrã inicial</string>
+    <string name="restore_stock_option_keep_optimizations">Manter otimizações do CleanYourTV e voltar à launcher stock</string>
+    <string name="restore_stock_option_keep_optimizations_desc">Mantém os serviços desativados pelo CleanYourTV e restaura a launcher original</string>
+    <string name="restore_stock_open_system_picker">Abrir Seletor do Sistema</string>
+    <string name="restore_stock_adb_warning">ADB local desligado: ligue o ADB primeiro para reativar pacotes automaticamente ou utilize o seletor do sistema.</string>
+    <string name="restore_stock_switched">Launcher stock restaurada: %1$s</string>
+
+    <string name="settings_updater_title">Atualizações (GitHub)</string>
+    <string name="settings_updater_desc">Configurar token cifrado do GitHub e instalar novas versões diretamente na TV</string>
+    <string name="settings_updater_badge">OTA GitHub</string>
+
+    <string name="updater_dialog_title">Atualizações da PureG Launcher</string>
+    <string name="updater_dialog_subtitle">Atualização direta a partir das Releases do GitHub sem precisar do computador</string>
+    <string name="updater_check_button">Procurar Atualizações</string>
+    <string name="updater_current_version_format">Versão instalada: %1$s</string>
+    <string name="updater_repo_label">Repositório GitHub (dono/repositório)</string>
+    <string name="updater_repo_placeholder">dono/repositório</string>
+    <string name="updater_repo_save">Guardar Repositório</string>
+    <string name="updater_token_title">Token de Acesso Pessoal do GitHub (PAT)</string>
+    <string name="updater_token_status_saved">Guardado (cifrado com AndroidKeyStore): %1$s</string>
+    <string name="updater_token_status_missing">Sem token guardado (obrigatório em repositórios privados)</string>
+    <string name="updater_token_placeholder">Cole o token GitHub de leitura</string>
+    <string name="updater_token_save">Guardar Token</string>
+    <string name="updater_token_clear">Apagar Token</string>
+    <string name="updater_token_show">Mostrar</string>
+    <string name="updater_token_hide">Ocultar</string>
+    <string name="updater_token_help">Recomendado: Fine-grained PAT apenas com permissão Contents (só leitura) neste repositório.</string>
+    <string name="updater_bridge_start">Enviar pelo telemóvel (Wi-Fi)</string>
+    <string name="updater_bridge_stop">Fechar Ligação Wi-Fi</string>
+    <string name="updater_bridge_title">Envio Temporário pelo Telemóvel</string>
+    <string name="updater_bridge_instructions">Abra no navegador do telemóvel (mesmo Wi-Fi): %1$s · PIN: %2$s</string>
+    <string name="updater_bridge_no_lan_ip">IP Wi-Fi local indisponível. Introduza o token abaixo com o teclado.</string>
+    <string name="updater_bridge_received">Token recebido do telemóvel e guardado cifrado nesta TV.</string>
+    <string name="updater_bridge_page_title">PureG Launcher TV - Token GitHub</string>
+    <string name="updater_bridge_page_subtitle">Introduza o PIN de 6 dígitos visível no ecrã da TV e cole o token GitHub de leitura.</string>
+    <string name="updater_bridge_pin_label">PIN de 6 dígitos</string>
+    <string name="updater_bridge_token_label">Token Pessoal do GitHub</string>
+    <string name="updater_bridge_submit">Guardar na TV</string>
+    <string name="updater_bridge_success">Token guardado e cifrado na TV. Já pode fechar esta página.</string>
+    <string name="updater_bridge_invalid_pin">Código PIN incorreto. Confirme os dígitos no ecrã da TV.</string>
+    <string name="updater_bridge_empty_token">O token não pode estar vazio.</string>
+    <string name="updater_bridge_save_failed">Não foi possível guardar ou validar o token na TV (%1$s).</string>
+    <string name="updater_status_idle">Pronto para verificar atualizações no GitHub.</string>
+    <string name="updater_status_checking">A procurar nova versão no GitHub…</string>
+    <string name="updater_status_up_to_date">Atualizado (%1$s)</string>
+    <string name="updater_status_available">Nova versão disponível: %1$s (%2$s)</string>
+    <string name="updater_status_downloading">A transferir atualização… %1$d%%</string>
+    <string name="updater_status_ready_install">Transferência concluída: %1$s</string>
+    <string name="updater_download_install_button">Transferir e Instalar</string>
+    <string name="updater_reinstall_button">Transferir Novamente</string>
+    <string name="updater_install_ready_button">Instalar Agora</string>
+    <string name="updater_permission_needed_title">Permissão para Instalar Aplicações</string>
+    <string name="updater_permission_needed_desc">Autorize a PureG Launcher a instalar atualizações nas definições do sistema.</string>
+    <string name="updater_permission_open_settings">Permitir Instalação</string>
+    <string name="updater_error_auth">Autenticação necessária ou recusada (401/403). Guarde um token válido para repositórios privados.</string>
+    <string name="updater_error_rate_limit">Limite de pedidos da API GitHub atingido. Guarde um token ou tente mais tarde.</string>
+    <string name="updater_error_not_found">Nenhuma release publicada encontrada neste repositório.</string>
+    <string name="updater_error_repo_access">O token não tem acesso a este repositório privado. Conceda permissão Contents (só leitura) a este repositório ou confirme o nome.</string>
+    <string name="updater_error_invalid_repo">Formato de repositório inválido. Utilize dono/nome.</string>
+    <string name="updater_error_no_asset">A release mais recente não contém nenhum APK compatível com debloat.</string>
+    <string name="updater_error_sha256">O APK transferido falhou na verificação SHA-256 e foi descartado.</string>
+    <string name="updater_error_token_save">Não foi possível guardar o token neste equipamento.</string>
+    <string name="updater_error_network">Erro de rede ao contactar o GitHub.</string>
+    <string name="updater_error_installer">Não foi possível abrir o instalador do sistema para este APK.</string>
+    <string name="updater_error_unknown_sources">Não foi possível abrir as definições de Origens Desconhecidas nesta TV.</string>
+    <string name="updater_error_detail_format">Detalhe: %1$s</string>
+
+    <string name="cleanyourtv_header_title">CleanYourTV</string>
+    <string name="adb_status_pill_connected">ADB Ligado · %1$s · %2$s</string>
+    <string name="adb_status_pill_awaiting">A aguardar autorização RSA na TV</string>
+    <string name="adb_status_pill_connecting">A ligar ao ADB…</string>
+    <string name="adb_status_pill_disconnected">ADB Desligado</string>
+    <string name="adb_btn_test">Testar</string>
+    <string name="cleanyourtv_sync_button_short">Sincronizar</string>
+    <string name="cleanyourtv_auto_card_optimize_title">Otimizar Agora</string>
+    <string name="cleanyourtv_auto_card_optimize_desc">%1$d pacotes seguros recomendados prontos a desativar</string>
+    <string name="cleanyourtv_auto_card_optimized_badge">%1$d já otimizado(s)</string>
+    <string name="cleanyourtv_auto_card_restore_title">Restaurar Tudo</string>
+    <string name="cleanyourtv_auto_card_restore_desc">Reativa todos os pacotes do sistema desativados e permite restaurar o ecrã inicial de fábrica</string>
+    <string name="cleanyourtv_auto_card_restorable_badge">%1$d pacote(s) a restaurar</string>
+    <string name="cleanyourtv_tech_details_title">Detalhes Técnicos</string>
+    <string name="cleanyourtv_tech_rsa_key_label">Chave RSA SHA-256:</string>
+
+    <!-- Fixação do botão Home via ADB -->
+    <string name="home_button_adb_dialog_title">Fixar Botão Home via ADB</string>
+    <string name="home_button_adb_dialog_desc">Usa o motor ADB embutido para definir o PureG Launcher como ecrã inicial predefinido e desativar de forma reversível os bloqueadores de sistema concorrentes (como launcherx e setupwraith na Google TV). Podes repor a qualquer momento.</string>
+    <string name="home_button_adb_status_pinned_title">Estado: botão Home fixado no PureG Launcher</string>
+    <string name="home_button_adb_status_pinned_desc">O Android resolve HOME diretamente para o PureG Launcher. %1$s</string>
+    <string name="home_button_adb_status_unpinned_title">Estado: o sistema aponta para outra launcher</string>
+    <string name="home_button_adb_status_unpinned_desc">Destino Home atual: %1$s · %2$s</string>
+    <string name="home_button_adb_pin_action">Fixar botão Home via ADB</string>
+    <string name="home_button_adb_open_cleanyourtv">Configurar ADB (PureG Clean Debloat)</string>
+    <string name="home_button_adb_pin_success">Botão Home fixado no PureG Launcher via ADB.</string>
+    <string name="home_button_adb_required">Liga primeiro o ADB local no PureG Clean Debloat (emparelhamento ou porta 5555).</string>
+    <string name="home_button_adb_pin_failed">Não foi possível fixar o botão Home (%1$s).</string>
+
+    <!-- Painel Dedicado de Debloat & Otimização -->
+    <string name="debloat_section_profiles_title">Perfis CleanYourTV</string>
+    <string name="debloat_section_profiles_subtitle">Limpeza automática segura ou máxima com base no equipamento e nas listas oficiais Gathin23/cleanyourtv</string>
+    <string name="debloat_profile_safe_title">Debloat Seguro (Recomendado)</string>
+    <string name="debloat_profile_safe_desc">Remove telemetria, anúncios e serviços desnecessários sem alterar funções do dia-a-dia.</string>
+    <string name="debloat_profile_hard_title">Debloat Hard (Máximo Desempenho)</string>
+    <string name="debloat_profile_hard_desc">Limpeza avançada CleanYourTV para máxima fluidez e RAM livre. Play Store, Chromecast, Google Home e atualizações permanecem sempre protegidos.</string>
+    <string name="debloat_profile_restore_title">Restaurar Tudo</string>
+    <string name="debloat_profile_restore_desc">Reativa todas as apps desativadas pela PureG Launcher com 1 clique.</string>
+    <string name="debloat_section_categories_title">Gestão Individual por Categorias</string>
+    <string name="debloat_section_categories_subtitle">Controle fino por categoria com ícone real, nome amigável, impacto e ativação/desativação em tempo real</string>
+    <string name="debloat_section_protected_title">Serviços Sempre Protegidos</string>
+    <string name="debloat_section_protected_subtitle">Estes 4 pilares estão bloqueados permanentemente e nunca podem ser desativados</string>
+    <string name="debloat_badge_safe_recommended">Seguro Recomendado</string>
+    <string name="debloat_badge_pending_count">%1$d pendentes</string>
+    <string name="debloat_badge_all_clean">Tudo otimizado</string>
+    <string name="debloat_badge_restore_count">%1$d para restaurar</string>
+    <string name="debloat_badge_mic_warning">Impacto no microfone</string>
+    <string name="debloat_state_active">Ativa</string>
+    <string name="debloat_state_disabled">Desativada</string>
+    <string name="debloat_always_protected_badge">Sempre Protegido</string>
+    <string name="debloat_optimized_counter_format">%1$d desativadas</string>
+    <string name="debloat_last_sync_format">Última sincronização: %1$s</string>
+    <string name="debloat_last_sync_offline">Lista offline embutida</string>
+    <string name="debloat_profile_matched_format">Perfil detetado: %1$s</string>
+    <string name="debloat_profile_universal_fallback">Lista universal de segurança</string>
+    <string name="debloat_pureg_default_home_badge">PureG é a Home Principal</string>
+    <string name="debloat_btn_connect_adb">Ligar / Configurar ADB</string>
+    <string name="debloat_btn_refresh_state">Atualizar Estado</string>
+    <string name="debloat_btn_adb_guide">Guia ADB</string>
+    <string name="debloat_btn_sync_now">Sincronizar agora</string>
+    <string name="debloat_btn_syncing">A sincronizar…</string>
+    <string name="debloat_btn_set_pureg_home">Definir PureG como Principal</string>
+    <string name="debloat_hard_preview_title">Pré-visualização do Debloat Hard</string>
+    <string name="debloat_hard_preview_desc">Serão desativadas %1$d aplicações. Confirme a lista antes de aplicar.</string>
+    <string name="debloat_hard_preview_empty">Todas as apps do perfil Hard (%1$d) já estão desativadas.</string>
+    <string name="debloat_hard_preview_confirm">Confirmar e Aplicar</string>
+    <string name="debloat_stock_launcher_blocked_title">Launcher Principal Necessária</string>
+    <string name="debloat_stock_launcher_blocked_body">Para desativar %1$s, a PureG Launcher tem de estar definida como Home padrão primeiro.</string>
+    <string name="debloat_stock_launcher_blocked_msg">A launcher original só pode ser desativada após definir a PureG como Home padrão.</string>
+    <string name="debloat_stock_launcher_confirm_title">Desativar %1$s?</string>
+    <string name="debloat_stock_launcher_confirm_body">Isto vai desativar %1$s via ADB de forma reversível. Pode reativar a qualquer momento em Restaurar Tudo.</string>
+    <string name="debloat_stock_launcher_confirm_action">Desativar Launcher Original</string>
+    <string name="debloat_single_toggle_verified">Estado atualizado: %1$s.</string>
+    <string name="debloat_single_toggle_rejected">Não foi possível alterar %1$s (serviço protegido ou falha ADB).</string>
+    <string name="debloat_operation_partial">%1$d atualizada(s), %2$d falhada(s).</string>
+    <string name="debloat_dialog_cancel">Cancelar</string>
+
+    <!-- Categorias de Gestão Individual -->
+    <string name="debloat_cat_stock_launcher_title">Launcher Original da TV</string>
+    <string name="debloat_cat_ads_telemetry_title">Publicidade, Telemetria e Recomendações</string>
+    <string name="debloat_cat_oem_bloat_title">Apps Pré-instaladas do Fabricante</string>
+    <string name="debloat_cat_voice_optional_title">Assistente de Voz e Serviços Opcionais</string>
+    <string name="pkg_role_ads_telemetry">Publicidade, recomendações patrocinadas, telemetria ou recolha de utilização</string>
+    <string name="pkg_role_voice_optional">Assistente de voz ou serviços opcionais de multimédia e ambiente</string>
+
+    <!-- Descrições curtas de impacto -->
+    <string name="pkg_impact_stock_launcher">Ecrã inicial original da TV. Só pode ser desativada com a PureG como Home padrão.</string>
+    <string name="pkg_impact_voice_mic_warning">Aviso: desativar pode impedir o funcionamento do botão de microfone do comando.</string>
+    <string name="pkg_impact_talkback">Leitor de ecrã. Reative se precisar de acessibilidade por voz.</string>
+    <string name="pkg_impact_ambient">Protetor de ecrã Ambiente Google. Substituído pelo protetor da PureG.</string>
+    <string name="pkg_impact_play_games">Google Play Jogos. Reative se usar conquistas ou perfis de jogos.</string>
+    <string name="pkg_impact_google_videos">Google TV / Filmes. Reative para títulos comprados na conta.</string>
+    <string name="pkg_impact_ads_telemetry">Remove rastreio, anúncios ou sugestões patrocinadas.</string>
+    <string name="pkg_impact_oem_bloat">Remove app pré-instalada opcional do fabricante.</string>
+    <string name="pkg_impact_optional_service">Serviço opcional do sistema. Seguro desativar para poupar RAM.</string>
+    <string name="debloat_stock_launcher_requires_default_hint">Defina a PureG Launcher como Home padrão primeiro.</string>
+
+    <!-- 4 Pilares Sempre Protegidos -->
+    <string name="debloat_protected_play_store_title">Google Play Store</string>
+    <string name="debloat_protected_play_store_desc">Mantida ativa para instalar e atualizar aplicações.</string>
+    <string name="debloat_protected_ota_title">Atualizações do Sistema e Comandos</string>
+    <string name="debloat_protected_ota_desc">Mantidas ativas para segurança da TV e firmware dos comandos.</string>
+    <string name="debloat_protected_cast_title">Chromecast Integrado</string>
+    <string name="debloat_protected_cast_desc">Mantido ativo para transmitir conteúdos do telemóvel para a TV.</string>
+    <string name="debloat_protected_home_remote_title">Controlo via App Google Home</string>
+    <string name="debloat_protected_home_remote_desc">Mantido ativo para usar o comando e teclado no telemóvel.</string>
+
+    <!-- Diagnóstico Watch Next via ADB (exclusivo debloat) -->
+    <string name="watch_next_diag_adb_connected">ADB Ligado: watch_next=%1$d (pacotes: %2$s), preview=%3$d (pacotes: %4$s)</string>
+    <string name="watch_next_diag_adb_disconnected">ADB %1$s (127.0.0.1:5555)</string>
+    <string name="watch_next_diag_adb_error">Erro ADB: %1$s</string>
+    <string name="debloat_manage_packages_title">Gerir Pacotes Individuais</string>
+    <string name="debloat_manage_packages_desc">Filtrar por categoria e ativar ou desativar pacotes do sistema em segurança</string>
+    <string name="debloat_manage_packages_badge">%1$d pacotes</string>
+    <string name="debloat_protected_summary_title">Serviços Sempre Protegidos</string>
+    <string name="debloat_protected_summary_desc">Play Store, Chromecast, Google Home e atualizações permanecem sempre ativos</string>
+</resources>

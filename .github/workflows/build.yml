@@ -1,0 +1,195 @@
+name: Compilação e Testes PureG (Android TV)
+
+on:
+  push:
+    branches: [main, master]
+    tags: ['v*']
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: 'Publicar também na GitHub Release (TV)'
+        required: false
+        type: boolean
+        default: false
+      release_tag:
+        description: 'Tag da Release (ex.: v0.1.1)'
+        required: false
+        type: string
+        default: ''
+
+jobs:
+  build:
+    name: Validar i18n, testes e compilar Android TV
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Obter código-fonte
+        uses: actions/checkout@v6
+
+      - name: Configurar JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Configurar Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Configurar Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Dar permissão de execução ao gradlew
+        run: chmod +x gradlew
+
+      - name: Verificar paridade XML dos recursos (core-cleanyourtv)
+        run: |
+          python3 - <<'PY'
+          import re
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+
+          spec_re = re.compile(r"%(?:\d+\$)?[sdfox]")
+
+          def load_xml(path: Path):
+              root = ET.parse(path).getroot()
+              out = {}
+              for el in root.findall("string"):
+                  name = el.attrib.get("name", "").strip()
+                  assert name, f"Entrada <string> sem atributo name em {path}"
+                  assert name not in out, f"Chave duplicada '{name}' em {path}"
+                  text = "".join(el.itertext())
+                  assert text.strip(), f"Valor vazio para '{name}' em {path}"
+                  out[name] = text
+              return out
+
+          res_dir = Path("core-cleanyourtv/src/main/res")
+          base = load_xml(res_dir / "values" / "strings_debloat.xml")
+          count = 1
+          for d in sorted(res_dir.glob("values-*")):
+              f = d / "strings_debloat.xml"
+              if not f.is_file():
+                  continue
+              cur = load_xml(f)
+              assert set(cur) == set(base), f"Diferença de chaves em {f}: falta={set(base)-set(cur)} extra={set(cur)-set(base)}"
+              for k in base:
+                  assert sorted(spec_re.findall(cur[k])) == sorted(spec_re.findall(base[k])), f"Placeholders incompatíveis em {f}#{k}"
+              count += 1
+          print(f"OK: paridade verificada em {count} locales de strings_debloat.xml.")
+          PY
+
+      - name: Executar testes unitários (3 módulos)
+        run: ./gradlew :core-adb:testDebugUnitTest :core-cleanyourtv:testDebugUnitTest :app-tv:testDebugUnitTest --stacktrace
+
+      - name: Compilar APK debug (TV)
+        run: ./gradlew :app-tv:assembleDebug --stacktrace
+
+      - name: Verificar integridade do APK debug (TV)
+        run: |
+          python3 - <<'PY'
+          import zipfile
+          from pathlib import Path
+
+          apk_tv = "app-tv/build/outputs/apk/debug/app-tv-debug.apk"
+          with zipfile.ZipFile(apk_tv) as zf:
+              names = zf.namelist()
+              assert any("libconscrypt_jni.so" in n for n in names), "libconscrypt_jni.so em falta no APK TV debug"
+              dex_bytes = b"".join(zf.read(n) for n in names if n.endswith(".dex"))
+              for required in (
+                  b"Spake25519",
+                  b"AdbConnection",
+                  b"CleanYourTvBridgeService",
+                  b"GitHubReleaseClient",
+              ):
+                  assert required in dex_bytes, f"Símbolo esperado em falta no APK TV debug: {required!r}"
+          print("OK: APK PureG Clean Debloat (TV) debug validado.")
+          PY
+
+          mkdir -p dist-apks/debug
+          cp app-tv/build/outputs/apk/debug/app-tv-debug.apk dist-apks/debug/PureGCleanDebloat-TV-debug.apk
+
+      - name: Preparar keystore de release (quando configurada nos secrets)
+        id: signing
+        env:
+          KEYSTORE_B64: ${{ secrets.PURE_G_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.PURE_G_KEYSTORE_PASS }}
+          KEY_ALIAS: ${{ secrets.PURE_G_KEY_ALIAS }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASS" ] && [ -n "$KEY_ALIAS" ]; then
+            umask 077
+            printf '%s' "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/pureg-clean-debloat.keystore"
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Validar build release R8 (unsigned) quando não há keystore configurada
+        if: steps.signing.outputs.enabled != 'true'
+        run: ./gradlew :app-tv:assembleRelease --stacktrace
+
+      - name: Compilar APK release assinado (TV)
+        if: steps.signing.outputs.enabled == 'true'
+        env:
+          PURE_G_KEYSTORE: ${{ runner.temp }}/pureg-clean-debloat.keystore
+          PURE_G_KEYSTORE_PASS: ${{ secrets.PURE_G_KEYSTORE_PASS }}
+          PURE_G_KEY_ALIAS: ${{ secrets.PURE_G_KEY_ALIAS }}
+          PURE_G_KEY_PASS: ${{ secrets.PURE_G_KEY_PASS }}
+          PUREG_COMPANION_CERT_SHA256: ${{ secrets.PUREG_COMPANION_CERT_SHA256 }}
+          PUREG_WIDGET_CERT_SHA256: ${{ secrets.PUREG_WIDGET_CERT_SHA256 }}
+        run: ./gradlew :app-tv:assembleRelease --stacktrace
+
+      - name: Verificar assinatura e integridade do APK release (TV)
+        if: steps.signing.outputs.enabled == 'true'
+        run: |
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -name apksigner | sort -V | tail -n 1)
+          test -n "$APKSIGNER"
+          "$APKSIGNER" verify app-tv/build/outputs/apk/release/app-tv-release.apk
+          mkdir -p dist-apks/release
+          cp app-tv/build/outputs/apk/release/app-tv-release.apk dist-apks/release/PureGCleanDebloat-TV.apk
+          python3 - <<'PY'
+          import zipfile
+
+          with zipfile.ZipFile("dist-apks/release/PureGCleanDebloat-TV.apk") as zf:
+              assert any("libconscrypt_jni.so" in n for n in zf.namelist()), "libconscrypt_jni.so em falta no APK TV release"
+          print("OK: APK release (TV) verificado.")
+          PY
+
+      - name: Remover keystore temporária
+        if: always()
+        run: rm -f "$RUNNER_TEMP/pureg-clean-debloat.keystore"
+
+      - name: Publicar GitHub Release (TV)
+        if: >-
+          steps.signing.outputs.enabled == 'true' &&
+          (startsWith(github.ref, 'refs/tags/v') ||
+           (github.event_name == 'workflow_dispatch' && inputs.publish_release == true && inputs.release_tag != ''))
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.release_tag }}
+        run: |
+          mkdir -p release-assets
+          cp dist-apks/release/PureGCleanDebloat-TV.apk release-assets/
+          (cd release-assets && sha256sum PureGCleanDebloat-TV.apk > SHA256SUMS.txt)
+          {
+            printf '%s\n' \
+              "PureG Clean Debloat $TAG_NAME — Instalador para Google TV / Android TV" \
+              "" \
+              "- Complemento PureG para Android TV: motor ADB sem fios, debloat reversível, gestão de pacotes, Home/Watch Next e temas PureG Material / Glass / Nothing." \
+              "- Distribuído exclusivamente via GitHub Releases; o auto-updater integrado verifica novas versões a cada 12 h (ETag/304) e instala o APK assinado." \
+              "- Instalar o asset PureGCleanDebloat-TV.apk da lista abaixo." \
+              "" \
+              "SHA-256:"
+            cat release-assets/SHA256SUMS.txt
+          } > "$RUNNER_TEMP/release_notes.md"
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            gh release upload "$TAG_NAME" release-assets/* --clobber
+          else
+            gh release create "$TAG_NAME" release-assets/* \
+              --title "PureG Clean Debloat $TAG_NAME (TV)" \
+              --notes-file "$RUNNER_TEMP/release_notes.md"
+          fi
