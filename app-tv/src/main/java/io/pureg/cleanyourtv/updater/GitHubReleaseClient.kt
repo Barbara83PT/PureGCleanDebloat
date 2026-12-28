@@ -1,6 +1,9 @@
 package io.pureg.cleanyourtv.updater
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
@@ -224,11 +227,19 @@ class GitHubReleaseClient {
         }
     }
 
+    data class DownloadProgress(
+        val percent: Int,
+        val downloadedBytes: Long,
+        val totalBytes: Long,
+        val speedBytesPerSec: Long,
+    )
+
     suspend fun downloadAsset(
         asset: GitHubReleaseAsset,
         token: String?,
         destFile: File,
-        onProgress: (Int) -> Unit,
+        onProgress: (DownloadProgress) -> Unit,
+        onVerifyingSha256: () -> Unit = {},
     ): AssetDownloadResult = withContext(Dispatchers.IO) {
         if (!asset.apiUrl.startsWith("https://")) {
             return@withContext AssetDownloadResult.Failure(UpdaterErrorKind.NETWORK_OR_IO)
@@ -315,28 +326,55 @@ class GitHubReleaseClient {
                 val digest = MessageDigest.getInstance("SHA-256")
                 var bytesCopied = 0L
                 var lastReportedPercent = -1
+                var lastReportTimeNs = System.nanoTime()
+                var lastSampleBytes = 0L
+                var smoothedSpeedBytesPerSec = 0L
                 val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
 
                 conn.inputStream.use { input ->
                     FileOutputStream(partFile).use { output ->
                         while (true) {
+                            currentCoroutineContext().ensureActive()
                             val read = input.read(buffer)
                             if (read < 0) break
                             output.write(buffer, 0, read)
                             digest.update(buffer, 0, read)
                             bytesCopied += read
-                            if (contentLength > 0L) {
-                                val pct = ((bytesCopied * 100L) / contentLength).toInt().coerceIn(0, 100)
-                                if (pct != lastReportedPercent) {
-                                    lastReportedPercent = pct
-                                    onProgress(pct)
+                            val nowNs = System.nanoTime()
+                            val elapsedNs = nowNs - lastReportTimeNs
+                            val pct = if (contentLength > 0L) {
+                                ((bytesCopied * 100L) / contentLength).toInt().coerceIn(0, 100)
+                            } else {
+                                0
+                            }
+                            if (pct != lastReportedPercent || elapsedNs >= PROGRESS_REPORT_INTERVAL_NS) {
+                                if (elapsedNs >= SPEED_SAMPLE_MIN_NS) {
+                                    val deltaBytes = (bytesCopied - lastSampleBytes).coerceAtLeast(0L)
+                                    val instantSpeed = (deltaBytes * 1_000_000_000L) / elapsedNs
+                                    smoothedSpeedBytesPerSec = if (smoothedSpeedBytesPerSec <= 0L) {
+                                        instantSpeed
+                                    } else {
+                                        (smoothedSpeedBytesPerSec * 7L + instantSpeed * 3L) / 10L
+                                    }
+                                    lastReportTimeNs = nowNs
+                                    lastSampleBytes = bytesCopied
                                 }
+                                lastReportedPercent = pct
+                                onProgress(
+                                    DownloadProgress(
+                                        percent = pct,
+                                        downloadedBytes = bytesCopied,
+                                        totalBytes = contentLength.coerceAtLeast(0L),
+                                        speedBytesPerSec = smoothedSpeedBytesPerSec,
+                                    ),
+                                )
                             }
                         }
                         output.flush()
                     }
                 }
 
+                currentCoroutineContext().ensureActive()
                 if (bytesCopied <= 0L) {
                     partFile.delete()
                     return@runCatching AssetDownloadResult.Failure(
@@ -345,6 +383,7 @@ class GitHubReleaseClient {
                     )
                 }
 
+                onVerifyingSha256()
                 val actualSha256 = digest.digest().joinToString("") { "%02x".format(it) }
                 val expectedSha = asset.expectedSha256?.lowercase()
                 if (expectedSha != null && actualSha256 != expectedSha) {
@@ -359,13 +398,21 @@ class GitHubReleaseClient {
                     partFile.copyTo(destFile, overwrite = true)
                     partFile.delete()
                 }
-                onProgress(100)
+                onProgress(
+                    DownloadProgress(
+                        percent = 100,
+                        downloadedBytes = bytesCopied,
+                        totalBytes = contentLength.coerceAtLeast(bytesCopied),
+                        speedBytesPerSec = smoothedSpeedBytesPerSec,
+                    ),
+                )
                 AssetDownloadResult.Success(file = destFile, sha256Hex = actualSha256)
             } finally {
                 activeConnection?.disconnect()
             }
         }.getOrElse { exc ->
             partFile.delete()
+            if (exc is CancellationException) throw exc
             AssetDownloadResult.Failure(
                 UpdaterErrorKind.NETWORK_OR_IO,
                 detail = exc.javaClass.simpleName,
@@ -384,5 +431,7 @@ class GitHubReleaseClient {
         private const val READ_TIMEOUT_MS = 15_000
         private const val DOWNLOAD_READ_TIMEOUT_MS = 60_000
         private const val MAX_REDIRECTS = 4
+        private const val PROGRESS_REPORT_INTERVAL_NS = 250_000_000L
+        private const val SPEED_SAMPLE_MIN_NS = 200_000_000L
     }
 }

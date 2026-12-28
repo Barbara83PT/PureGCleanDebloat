@@ -27,6 +27,7 @@ enum class UpdatePhase {
     UP_TO_DATE,
     UPDATE_AVAILABLE,
     DOWNLOADING,
+    VERIFYING_SHA256,
     READY_TO_INSTALL,
     ERROR,
 }
@@ -63,6 +64,9 @@ data class GitHubUpdaterUiState(
     val phase: UpdatePhase = UpdatePhase.IDLE,
     val latestRelease: GitHubReleaseInfo? = null,
     val downloadProgressPercent: Int = 0,
+    val downloadedBytes: Long = 0L,
+    val totalBytes: Long = 0L,
+    val downloadSpeedBytesPerSec: Long = 0L,
     val downloadedApkPath: String? = null,
     val canRequestPackageInstalls: Boolean = false,
     val errorKind: UpdaterErrorKind? = null,

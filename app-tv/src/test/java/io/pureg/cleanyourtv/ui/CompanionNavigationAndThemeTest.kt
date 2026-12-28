@@ -2,6 +2,7 @@ package io.pureg.cleanyourtv.ui
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.unit.dp
 import io.pureg.cleanyourtv.bridge.CleanYourTvBridgeContract
 import io.pureg.cleanyourtv.cleanyourtv.CleanCategoryCatalog
 import io.pureg.cleanyourtv.cleanyourtv.CleanPresetMode
@@ -9,6 +10,10 @@ import io.pureg.cleanyourtv.cleanyourtv.ManagedPackageItem
 import io.pureg.cleanyourtv.cleanyourtv.PackageRoleCategory
 import io.pureg.cleanyourtv.ui.theme.TvPureGProfile
 import io.pureg.cleanyourtv.ui.theme.resolveTvVisualScheme
+import io.pureg.cleanyourtv.updater.GitHubReleaseAsset
+import io.pureg.cleanyourtv.updater.GitHubReleaseInfo
+import io.pureg.cleanyourtv.updater.GitHubUpdaterUiState
+import io.pureg.cleanyourtv.updater.UpdatePhase
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -40,6 +45,105 @@ class CompanionNavigationAndThemeTest {
             Class.forName("io.pureg.cleanyourtv.ui.AppearanceDialogKt")
         }.isSuccess
         assertFalse("AppearanceDialog não deve existir na app complementar", exists)
+    }
+
+    @Test
+    fun `dialogo modal GitHubUpdaterDialog foi substituido por painel inline`() {
+        val dialogExists = runCatching {
+            Class.forName("io.pureg.cleanyourtv.ui.GitHubUpdaterDialogKt")
+        }.isSuccess
+        assertFalse("GitHubUpdaterDialog modal não deve existir", dialogExists)
+
+        val inlineExists = runCatching {
+            Class.forName("io.pureg.cleanyourtv.ui.GitHubUpdaterInlinePaneKt")
+        }.isSuccess
+        assertTrue("GitHubUpdaterInlinePane deve existir no pacote ui", inlineExists)
+    }
+
+    @Test
+    fun `tecla BACK no subpainel inline de Atualizacoes regressa a Sistema e ADB sem fechar a app`() {
+        assertEquals(
+            CompanionBackAction.CLOSE_INLINE_UPDATES,
+            CompanionUpdatesPolicy.resolveBackAction(
+                activeTabKey = CleanYourTvBridgeContract.TAB_ADB,
+                isInlineUpdatesOpen = true,
+            ),
+        )
+        assertEquals(
+            CompanionBackAction.CLOSE_APP,
+            CompanionUpdatesPolicy.resolveBackAction(
+                activeTabKey = CleanYourTvBridgeContract.TAB_ADB,
+                isInlineUpdatesOpen = false,
+            ),
+        )
+        assertEquals(
+            CompanionBackAction.CLOSE_APP,
+            CompanionUpdatesPolicy.resolveBackAction(
+                activeTabKey = CleanYourTvBridgeContract.TAB_OVERVIEW,
+                isInlineUpdatesOpen = true,
+            ),
+        )
+    }
+
+    @Test
+    fun `painel inline de Atualizacoes nunca oferece downgrade quando versao instalada e igual ou superior`() {
+        fun sampleState(installed: String, remoteTag: String): GitHubUpdaterUiState = GitHubUpdaterUiState(
+            currentVersionName = installed,
+            repositorySlug = "Barbara83PT/PureGCleanDebloat",
+            phase = UpdatePhase.UPDATE_AVAILABLE,
+            latestRelease = GitHubReleaseInfo(
+                tagName = remoteTag,
+                releaseName = "Release $remoteTag",
+                publishedAt = "2026-12-28T10:00:00Z",
+                notes = "Melhorias gerais\n" + "a".repeat(64) + "  PureGCleanDebloat-TV.apk",
+                apkAsset = GitHubReleaseAsset(
+                    name = "PureGCleanDebloat-TV.apk",
+                    apiUrl = "https://api.github.com/repos/Barbara83PT/PureGCleanDebloat/releases/assets/1",
+                    sizeBytes = 10_485_760L,
+                    contentType = "application/vnd.android.package-archive",
+                ),
+                isNewerThanCurrent = false,
+            ),
+        )
+
+        assertFalse(CompanionUpdatesPolicy.canOfferUpdateAction(sampleState("0.1.5", "v0.1.4")))
+        assertFalse(CompanionUpdatesPolicy.canOfferUpdateAction(sampleState("0.1.5", "v0.1.5")))
+        assertTrue(CompanionUpdatesPolicy.canOfferUpdateAction(sampleState("0.1.5", "v0.1.6")))
+        assertEquals("10.0 MB", CompanionUpdatesPolicy.formatSizeMb(10_485_760L))
+        assertEquals("2.0 MB/s", CompanionUpdatesPolicy.formatDownloadSpeed(2_097_152L))
+        assertEquals("512 KB/s", CompanionUpdatesPolicy.formatDownloadSpeed(524_288L))
+        assertEquals(
+            listOf("Melhorias gerais"),
+            CompanionUpdatesPolicy.extractReadableNotes(
+                "## Novidades\n- Melhorias gerais\nSHA-256:\n" + "a".repeat(64) + "  app.apk",
+            ).filter { it != "Novidades" },
+        )
+    }
+
+    @Test
+    fun `medidas do shell e tokens dos 3 temas estao alinhados ao PureGLauncher`() {
+        assertEquals(48.dp, CompanionShellMetrics.OUTER_PADDING_HORIZONTAL)
+        assertEquals(27.dp, CompanionShellMetrics.OUTER_PADDING_VERTICAL)
+        assertEquals(288.dp, CompanionShellMetrics.MATERIAL_RAIL_WIDTH)
+        assertEquals(24.dp, CompanionShellMetrics.MATERIAL_PANE_GAP)
+        assertEquals(52.dp, CompanionShellMetrics.MATERIAL_NAV_MIN_HEIGHT)
+        assertEquals(264.dp, CompanionShellMetrics.GLASS_RAIL_WIDTH)
+        assertEquals(14.dp, CompanionShellMetrics.GLASS_PANE_GAP)
+        assertEquals(22.dp, CompanionShellMetrics.GLASS_PANEL_RADIUS)
+        assertEquals(272.dp, CompanionShellMetrics.NOTHING_RAIL_WIDTH)
+        assertEquals(46.dp, CompanionShellMetrics.NOTHING_NAV_MIN_HEIGHT)
+        assertEquals(12.dp, CompanionShellMetrics.NOTHING_PANEL_RADIUS)
+        assertEquals(8.dp, CompanionShellMetrics.NOTHING_CHIP_RADIUS)
+
+        val materialScheme = resolveTvVisualScheme(TvPureGProfile.MATERIAL, isDay = false)
+        val glassScheme = resolveTvVisualScheme(TvPureGProfile.GLASS, isDay = false)
+        val nothingScheme = resolveTvVisualScheme(TvPureGProfile.NOTHING, isDay = false)
+        assertEquals(16.dp, materialScheme.cardRadius)
+        assertEquals(12.dp, materialScheme.chipRadius)
+        assertEquals(22.dp, glassScheme.cardRadius)
+        assertEquals(999.dp, glassScheme.chipRadius)
+        assertEquals(12.dp, nothingScheme.cardRadius)
+        assertEquals(8.dp, nothingScheme.chipRadius)
     }
 
     @Test

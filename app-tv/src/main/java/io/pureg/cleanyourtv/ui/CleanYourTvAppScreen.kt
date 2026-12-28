@@ -1,6 +1,7 @@
 package io.pureg.cleanyourtv.ui
 
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -37,6 +38,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -156,9 +158,25 @@ fun CleanYourTvAppScreen(
 
     var showAdbWizardDialog by remember { mutableStateOf(false) }
     var showRestoreStockDialog by remember { mutableStateOf(false) }
-    var showUpdaterDialog by remember { mutableStateOf(false) }
+    var showInlineUpdatesPane by remember { mutableStateOf(false) }
+    var restoreUpdatesEntryFocus by remember { mutableStateOf(false) }
     var pendingDangerBatch by remember { mutableStateOf<Pair<Map<String, Boolean>, Int>?>(null) }
     val primaryFocusRequester = remember { FocusRequester() }
+    val updatesEntryFocusRequester = remember { FocusRequester() }
+
+    val handleBackFromInlineUpdates = {
+        showInlineUpdatesPane = false
+        restoreUpdatesEntryFocus = true
+    }
+
+    BackHandler(
+        enabled = CompanionUpdatesPolicy.resolveBackAction(
+            activeTabKey = activeTab.key,
+            isInlineUpdatesOpen = showInlineUpdatesPane,
+        ) == CompanionBackAction.CLOSE_INLINE_UPDATES,
+    ) {
+        handleBackFromInlineUpdates()
+    }
 
     val actualDisabledCount = remember(state.allPackages) {
         CleanCategoryCatalog.countActualDisabled(state.allPackages)
@@ -295,7 +313,13 @@ fun CleanYourTvAppScreen(
     CompanionThemedShell(
         state = state,
         activeTabKey = activeTab.key,
-        onSelectTabKey = { key -> activeTab = CompanionTab.fromKey(key) },
+        onSelectTabKey = { key ->
+            val nextTab = CompanionTab.fromKey(key)
+            if (nextTab != activeTab) {
+                showInlineUpdatesPane = false
+            }
+            activeTab = nextTab
+        },
         onClose = onClose,
         firstFocusRequester = primaryFocusRequester,
     ) {
@@ -366,14 +390,31 @@ fun CleanYourTvAppScreen(
                 modifier = Modifier.weight(1f),
             )
 
-            CompanionTab.ADB_UPDATES -> AdbAndUpdatesTabContent(
-                state = state,
-                onTestAdb = { controller.testConnection() },
-                onOpenAdbWizard = { showAdbWizardDialog = true },
-                onSyncCatalog = { controller.syncCatalog() },
-                onOpenUpdater = { showUpdaterDialog = true },
-                modifier = Modifier.weight(1f),
-            )
+            CompanionTab.ADB_UPDATES -> if (showInlineUpdatesPane) {
+                GitHubUpdaterInlinePane(
+                    controller = updaterController,
+                    onBack = handleBackFromInlineUpdates,
+                    modifier = Modifier.weight(1f),
+                )
+            } else {
+                LaunchedEffect(restoreUpdatesEntryFocus) {
+                    if (restoreUpdatesEntryFocus) {
+                        restoreUpdatesEntryFocus = false
+                        withFrameNanos { }
+                        runCatching { updatesEntryFocusRequester.requestFocus() }
+                    }
+                }
+                AdbAndUpdatesTabContent(
+                    state = state,
+                    updaterState = updaterState,
+                    updatesEntryFocusRequester = updatesEntryFocusRequester,
+                    onTestAdb = { controller.testConnection() },
+                    onOpenAdbWizard = { showAdbWizardDialog = true },
+                    onSyncCatalog = { controller.syncCatalog() },
+                    onOpenUpdater = { showInlineUpdatesPane = true },
+                    modifier = Modifier.weight(1f),
+                )
+            }
         }
     }
 
@@ -397,13 +438,6 @@ fun CleanYourTvAppScreen(
                 LauncherCompanionLocator.openDefaultHomePicker(context)
             },
             onDismiss = { showRestoreStockDialog = false },
-        )
-    }
-
-    if (showUpdaterDialog) {
-        GitHubUpdaterDialog(
-            controller = updaterController,
-            onDismiss = { showUpdaterDialog = false },
         )
     }
 
@@ -1307,6 +1341,8 @@ private fun HomeAndLauncherTabContent(
 @Composable
 private fun AdbAndUpdatesTabContent(
     state: CleanYourTvUiState,
+    updaterState: io.pureg.cleanyourtv.updater.GitHubUpdaterUiState,
+    updatesEntryFocusRequester: FocusRequester,
     onTestAdb: () -> Unit,
     onOpenAdbWizard: () -> Unit,
     onSyncCatalog: () -> Unit,
@@ -1322,10 +1358,40 @@ private fun AdbAndUpdatesTabContent(
             null
         }
     }
+    val canOfferUpdate = remember(updaterState.currentVersionName, updaterState.latestRelease?.tagName) {
+        CompanionUpdatesPolicy.canOfferUpdateAction(updaterState)
+    }
+    val updaterSubtitle = when {
+        updaterState.phase == UpdatePhase.DOWNLOADING -> stringResource(
+            CoreR.string.updater_status_downloading,
+            updaterState.downloadProgressPercent.coerceIn(0, 100),
+        )
+        updaterState.phase == UpdatePhase.VERIFYING_SHA256 ->
+            stringResource(R.string.companion_updater_status_verifying)
+        canOfferUpdate && updaterState.latestRelease != null -> stringResource(
+            CoreR.string.updater_status_available,
+            updaterState.latestRelease.tagName,
+            updaterState.latestRelease.apkAsset.name,
+        )
+        updaterState.phase == UpdatePhase.UP_TO_DATE -> stringResource(
+            R.string.companion_updater_up_to_date,
+            CompanionUpdatesPolicy.formatVersionTag(updaterState.currentVersionName),
+        )
+        else -> stringResource(R.string.companion_updater_desc)
+    }
+    val updaterBadge = when {
+        updaterState.phase == UpdatePhase.DOWNLOADING ->
+            "${updaterState.downloadProgressPercent.coerceIn(0, 100)}%"
+        updaterState.phase == UpdatePhase.VERIFYING_SHA256 ->
+            stringResource(R.string.companion_updater_step_verify)
+        canOfferUpdate && updaterState.latestRelease != null ->
+            CompanionUpdatesPolicy.formatVersionTag(updaterState.latestRelease.tagName)
+        else -> stringResource(CoreR.string.settings_updater_badge)
+    }
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item(key = "adb_wizard") {
             PureGActionRowCard(
@@ -1369,11 +1435,12 @@ private fun AdbAndUpdatesTabContent(
         item(key = "github_updater") {
             PureGActionRowCard(
                 title = stringResource(CoreR.string.settings_updater_title),
-                subtitle = stringResource(R.string.companion_updater_desc),
+                subtitle = updaterSubtitle,
                 iconRes = R.drawable.ic_shield_clean,
-                accentColor = scheme.success,
-                trailingText = stringResource(CoreR.string.settings_updater_badge),
+                accentColor = if (canOfferUpdate) scheme.secondary else scheme.success,
+                trailingText = updaterBadge,
                 onClick = onOpenUpdater,
+                modifier = Modifier.focusRequester(updatesEntryFocusRequester),
             )
         }
     }

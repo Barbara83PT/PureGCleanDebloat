@@ -252,7 +252,10 @@ class GitHubUpdaterController(context: Context) {
     }
 
     fun downloadAndInstall() {
-        if (downloadJob?.isActive == true || _uiState.value.phase == UpdatePhase.DOWNLOADING) {
+        if (downloadJob?.isActive == true ||
+            _uiState.value.phase == UpdatePhase.DOWNLOADING ||
+            _uiState.value.phase == UpdatePhase.VERIFYING_SHA256
+        ) {
             return
         }
         val release = _uiState.value.latestRelease ?: return
@@ -271,6 +274,9 @@ class GitHubUpdaterController(context: Context) {
                 it.copy(
                     phase = UpdatePhase.DOWNLOADING,
                     downloadProgressPercent = 0,
+                    downloadedBytes = 0L,
+                    totalBytes = release.apkAsset.sizeBytes.coerceAtLeast(0L),
+                    downloadSpeedBytesPerSec = 0L,
                     downloadedApkPath = null,
                     errorKind = null,
                     errorDetail = null,
@@ -283,8 +289,24 @@ class GitHubUpdaterController(context: Context) {
                     asset = release.apkAsset,
                     token = vault.loadToken(),
                     destFile = destFile,
-                    onProgress = { pct ->
-                        _uiState.update { it.copy(downloadProgressPercent = pct) }
+                    onProgress = { progress ->
+                        _uiState.update {
+                            it.copy(
+                                downloadProgressPercent = progress.percent,
+                                downloadedBytes = progress.downloadedBytes,
+                                totalBytes = progress.totalBytes,
+                                downloadSpeedBytesPerSec = progress.speedBytesPerSec,
+                            )
+                        }
+                    },
+                    onVerifyingSha256 = {
+                        _uiState.update {
+                            it.copy(
+                                phase = UpdatePhase.VERIFYING_SHA256,
+                                downloadProgressPercent = 100,
+                                downloadSpeedBytesPerSec = 0L,
+                            )
+                        }
                     },
                 )
             ) {
@@ -292,6 +314,7 @@ class GitHubUpdaterController(context: Context) {
                     _uiState.update {
                         it.copy(
                             phase = UpdatePhase.ERROR,
+                            downloadSpeedBytesPerSec = 0L,
                             errorKind = res.errorKind,
                             errorDetail = res.detail,
                         )
@@ -302,6 +325,8 @@ class GitHubUpdaterController(context: Context) {
                     _uiState.update {
                         it.copy(
                             phase = UpdatePhase.READY_TO_INSTALL,
+                            downloadProgressPercent = 100,
+                            downloadSpeedBytesPerSec = 0L,
                             downloadedApkPath = res.file.absolutePath,
                             canRequestPackageInstalls = canInstall,
                             errorKind = null,
@@ -314,6 +339,30 @@ class GitHubUpdaterController(context: Context) {
                 }
             }
         }
+    }
+
+    fun cancelDownload() {
+        downloadJob?.cancel()
+        downloadJob = null
+        _uiState.update { state ->
+            val canUpdate = state.latestRelease?.let {
+                GitHubVersionComparator.canOfferDownload(state.currentVersionName, it.tagName)
+            } == true
+            val nextPhase = when {
+                canUpdate -> UpdatePhase.UPDATE_AVAILABLE
+                state.latestRelease != null -> UpdatePhase.UP_TO_DATE
+                else -> UpdatePhase.IDLE
+            }
+            state.copy(
+                phase = nextPhase,
+                downloadProgressPercent = 0,
+                downloadedBytes = 0L,
+                downloadSpeedBytesPerSec = 0L,
+                errorKind = null,
+                errorDetail = null,
+            )
+        }
+        cleanupStaleCache()
     }
 
     fun installDownloadedApk() {

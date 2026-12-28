@@ -52,6 +52,15 @@
     <string name="companion_updater_latest_release">Latest release: %1$s</string>
     <string name="companion_updater_sha256_verified">SHA-256 verification enabled</string>
     <string name="companion_updater_permission_desc">Allow PureG Clean Debloat to install updates in system settings.</string>
+    <string name="companion_updater_back_to_system">Back to System &amp; ADB</string>
+    <string name="companion_updater_step_check">Check</string>
+    <string name="companion_updater_step_download">Download</string>
+    <string name="companion_updater_step_verify">Verify SHA-256</string>
+    <string name="companion_updater_step_install">Install</string>
+    <string name="companion_updater_status_verifying">Verifying SHA-256 integrity…</string>
+    <string name="companion_updater_cancel">Cancel</string>
+    <string name="companion_updater_release_notes_title">What\'s new</string>
+    <string name="companion_updater_installed_vs_latest">Installed v%1$s · Public release (%2$s)</string>
     <string name="companion_launcher_connected">PureG Launcher verified (%1$s)</string>
     <string name="companion_launcher_missing">PureG Launcher not installed</string>
     <string name="companion_open_launcher">Open PureG Launcher</string>
