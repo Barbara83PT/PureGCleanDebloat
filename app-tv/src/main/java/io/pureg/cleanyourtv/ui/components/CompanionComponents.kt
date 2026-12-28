@@ -193,6 +193,9 @@ fun PureGFilterChip(
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    leadingIcon: ImageVector? = null,
+    leadingIconTint: Color? = null,
+    compact: Boolean = false,
 ) {
     val scheme = LocalPureGVisualScheme.current
     val shape = if (scheme.profile.isGlass) {
@@ -200,24 +203,46 @@ fun PureGFilterChip(
     } else {
         RoundedCornerShape(scheme.chipRadius)
     }
+    var isFocused by remember { mutableStateOf(false) }
+
     Surface(
         selected = selected,
         onClick = onClick,
-        modifier = modifier,
+        modifier = modifier.onFocusChanged { isFocused = it.isFocused },
         shape = SelectableSurfaceDefaults.shape(shape = shape),
         colors = TvFocusDefaults.chipColors(),
         border = TvFocusDefaults.chipBorder(shape = shape),
         scale = TvFocusDefaults.chipScale(),
     ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge.copy(
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            ),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
-        )
+        val horizontalPadding = if (compact) 12.dp else 16.dp
+        val verticalPadding = if (compact) 8.dp else 9.dp
+        Row(
+            modifier = Modifier.padding(horizontal = horizontalPadding, vertical = verticalPadding),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (leadingIcon != null) {
+                val effectiveTint = when {
+                    isFocused -> scheme.itemFocusedText
+                    leadingIconTint != null -> leadingIconTint
+                    else -> LocalContentColor.current
+                }
+                Icon(
+                    imageVector = leadingIcon,
+                    contentDescription = null,
+                    tint = effectiveTint,
+                    modifier = Modifier.size(15.dp),
+                )
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 

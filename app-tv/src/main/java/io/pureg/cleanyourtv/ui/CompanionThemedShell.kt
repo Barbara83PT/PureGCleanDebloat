@@ -71,16 +71,22 @@ internal val CompanionNavItems = listOf(
         indexLabel = "01",
     ),
     CompanionNavItem(
+        key = io.pureg.cleanyourtv.bridge.CleanYourTvBridgeContract.TAB_MONITOR,
+        labelRes = R.string.companion_tab_monitor,
+        iconRes = R.drawable.ic_monitor,
+        indexLabel = "02",
+    ),
+    CompanionNavItem(
         key = io.pureg.cleanyourtv.bridge.CleanYourTvBridgeContract.TAB_HOME,
         labelRes = R.string.companion_tab_home,
         iconVector = Icons.Rounded.Home,
-        indexLabel = "02",
+        indexLabel = "03",
     ),
     CompanionNavItem(
         key = io.pureg.cleanyourtv.bridge.CleanYourTvBridgeContract.TAB_ADB,
         labelRes = R.string.companion_tab_adb,
         iconVector = Icons.Rounded.Settings,
-        indexLabel = "03",
+        indexLabel = "04",
     ),
 )
 

@@ -117,6 +117,8 @@ object AdbCommandWhitelist {
         data object ReadStorageStats : AllowedAdbCommand
         data object ReadMemoryInfo : AllowedAdbCommand
         data object ReadUptime : AllowedAdbCommand
+        data object ReadRunningProcesses : AllowedAdbCommand
+        data object ReadRunningProcessesLegacy : AllowedAdbCommand
         data class GetGlobalSetting(val setting: AllowedGlobalSetting) : AllowedAdbCommand
         data class SetAnimationScale(
             val setting: AllowedGlobalSetting,
@@ -350,6 +352,10 @@ object AdbCommandWhitelist {
             AllowedAdbCommand.ReadMemoryInfo -> "cat /proc/meminfo"
 
             AllowedAdbCommand.ReadUptime -> "cat /proc/uptime"
+
+            AllowedAdbCommand.ReadRunningProcesses -> "ps -A -o PID,RSS,NAME"
+
+            AllowedAdbCommand.ReadRunningProcessesLegacy -> "ps"
 
             is AllowedAdbCommand.GetGlobalSetting -> {
                 "settings get global ${command.setting.settingKey}"
@@ -765,6 +771,10 @@ object AdbCommandWhitelist {
             trimmed == "svc power reboot" -> AllowedAdbCommand.RebootDevice
             trimmed == "svc power shutdown" -> AllowedAdbCommand.PowerShutdown
             trimmed == "cat /proc/stat" -> AllowedAdbCommand.ReadCpuStat
+            trimmed == "cat /proc/meminfo" -> AllowedAdbCommand.ReadMemoryInfo
+            trimmed == "cat /proc/uptime" -> AllowedAdbCommand.ReadUptime
+            trimmed == "ps -A -o PID,RSS,NAME" -> AllowedAdbCommand.ReadRunningProcesses
+            trimmed == "ps" -> AllowedAdbCommand.ReadRunningProcessesLegacy
             trimmed == "cat /proc/net/dev" -> AllowedAdbCommand.ReadNetworkDev
             trimmed == "cat /sys/class/thermal/thermal_zone0/temp" -> AllowedAdbCommand.ReadThermalZone
             trimmed == "dumpsys display" -> AllowedAdbCommand.ReadDisplayState

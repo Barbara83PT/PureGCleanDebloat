@@ -19,18 +19,21 @@ import io.pureg.cleanyourtv.cleanyourtv.CleanYourTvParser
 import io.pureg.cleanyourtv.cleanyourtv.CleanYourTvSyncRepository
 import io.pureg.cleanyourtv.cleanyourtv.DebloatHistoryEntry
 import io.pureg.cleanyourtv.cleanyourtv.DebloatHistoryStore
+import io.pureg.cleanyourtv.cleanyourtv.DebloatImpactReport
 import io.pureg.cleanyourtv.cleanyourtv.DebloatProfileTier
 import io.pureg.cleanyourtv.cleanyourtv.GoogleTvRecoverySafetyPolicy
 import io.pureg.cleanyourtv.cleanyourtv.ManagedPackageItem
 import io.pureg.cleanyourtv.cleanyourtv.PackageRoleCategory
 import io.pureg.cleanyourtv.cleanyourtv.ProtectedServicesPolicy
 import io.pureg.cleanyourtv.cleanyourtv.StockLauncherResolver
+import io.pureg.cleanyourtv.cleanyourtv.SystemTelemetryParser
 import io.pureg.cleanyourtv.cleanyourtv.TargetDeviceSpec
 import io.pureg.cleanyourtv.system.LauncherCompanionLocator
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -88,6 +91,7 @@ data class CleanYourTvUiState(
     val totalDisabledEligibleCount: Int = 0,
     val rollbackEntries: List<DebloatHistoryEntry> = emptyList(),
     val progress: OperationProgress? = null,
+    val lastImpactReport: DebloatImpactReport? = null,
 )
 
 sealed interface CleanYourTvEvent {
@@ -122,6 +126,7 @@ class CleanYourTvController(context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     val adbEngine = LocalAdbEngine(appContext)
+    val monitorController = LiveSystemMonitorController(appContext)
     private val syncRepository = CleanYourTvSyncRepository(appContext)
     private val historyStore = DebloatHistoryStore(appContext)
 
@@ -248,8 +253,13 @@ class CleanYourTvController(context: Context) {
     }
 
     fun shutdown() {
+        runCatching { monitorController.shutdown() }
         runCatching { adbEngine.close() }
         scope.cancel()
+    }
+
+    fun dismissImpactReport() {
+        _uiState.update { it.copy(lastImpactReport = null) }
     }
 
     fun discoverWirelessPorts() {
@@ -441,7 +451,7 @@ class CleanYourTvController(context: Context) {
                     isDisabled = pkg in disabledSet,
                     isRecommendedSafe = pkg in safeSet,
                     isRecommendedHard = pkg in hardSet,
-                    isRecommendedByCleanYourTv = pkg in manualRecommendedSet || pkg in safeSet,
+                    isRecommendedByCleanYourTv = pkg in safeSet || pkg in hardSet,
                     isDisabledByPureG = pkg in historySet,
                     isSystemApp = meta?.isSystemApp ?: true,
                 )
@@ -499,6 +509,7 @@ class CleanYourTvController(context: Context) {
         isSystemApp: Boolean,
     ): Boolean {
         if (isDisabled || isDisabledByPureG || isInSafeOrHardOrProfile) return true
+        if (CleanCategoryCatalog.isStreamingApp(packageName)) return true
         if (CleanYourTvParser.isStockLauncherPackage(packageName)) return true
         if (CleanYourTvParser.isVoiceAssistantPackage(packageName)) return true
         if (!isSystemApp) return false
@@ -708,6 +719,10 @@ class CleanYourTvController(context: Context) {
                     return@withLock
                 }
 
+                val targetPackages = plan.operations.map { it.packageName }.distinct()
+                val isRestoreBatch = plan.operations.all { !it.shouldDisable }
+                val beforeSnapshot = monitorController.captureSnapshot(adbEngine)
+
                 val launcherXInstalled = StockLauncherResolver.isPackageInstalled(
                     appContext,
                     GoogleTvRecoverySafetyPolicy.LAUNCHERX_PACKAGE,
@@ -760,6 +775,17 @@ class CleanYourTvController(context: Context) {
 
                 _uiState.update { it.copy(progress = null) }
                 refreshPackagesViaAdbInternal()
+                if (updated > 0) {
+                    delay(POST_DEBLOAT_SETTLE_MS)
+                    val afterSnapshot = monitorController.captureSnapshot(adbEngine)
+                    val report = SystemTelemetryParser.buildDebloatImpactReport(
+                        before = beforeSnapshot,
+                        after = afterSnapshot,
+                        targetPackages = targetPackages,
+                        isRestoreOperation = isRestoreBatch,
+                    )
+                    _uiState.update { it.copy(lastImpactReport = report) }
+                }
                 _events.tryEmit(CleanYourTvEvent.OperationCompleted(updated, failed))
             }
         }
@@ -773,8 +799,21 @@ class CleanYourTvController(context: Context) {
                     return@withLock
                 }
 
-                val (updated, failed) = executeSafeRestoreBatch(collectPackagesToRestore())
+                val targetsToRestore = collectPackagesToRestore()
+                val beforeSnapshot = monitorController.captureSnapshot(adbEngine)
+                val (updated, failed) = executeSafeRestoreBatch(targetsToRestore)
                 refreshPackagesViaAdbInternal()
+                if (updated > 0) {
+                    delay(POST_DEBLOAT_SETTLE_MS)
+                    val afterSnapshot = monitorController.captureSnapshot(adbEngine)
+                    val report = SystemTelemetryParser.buildDebloatImpactReport(
+                        before = beforeSnapshot,
+                        after = afterSnapshot,
+                        targetPackages = targetsToRestore,
+                        isRestoreOperation = true,
+                    )
+                    _uiState.update { it.copy(lastImpactReport = report) }
+                }
                 _events.tryEmit(CleanYourTvEvent.OperationCompleted(updated, failed))
             }
         }
@@ -1483,6 +1522,7 @@ class CleanYourTvController(context: Context) {
         const val MODE_SAFE = "SAFE"
         const val MODE_HARD = "HARD"
         const val MODE_CUSTOM = "CUSTOM"
+        private const val POST_DEBLOAT_SETTLE_MS = 1_500L
         private const val READ_TV_LISTINGS_PERMISSION = "android.permission.READ_TV_LISTINGS"
     }
 }

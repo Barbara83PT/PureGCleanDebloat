@@ -114,6 +114,14 @@ data class TvPureGVisualScheme(
     val warning: Color
         get() = if (isDay) Color(0xFFC2410C) else Color(0xFFF59E0B)
 
+    /** Contentor de alerta/perigo com contraste WCAG AA garantido nos 3 temas (Dia e Noite). */
+    val dangerContainer: Color
+        get() = if (isDay) Color(0xFFFEE2E2) else Color(0xFF451A03)
+
+    /** Texto e ícone sobre [dangerContainer] com contraste elevado em repouso e em foco. */
+    val onDangerContainer: Color
+        get() = if (isDay) Color(0xFF991B1B) else Color(0xFFFCD34D)
+
     /** Fundo recomendado para painéis/folhas (Material/Nothing opaco 0.95; Glass vidro neutro translúcido). */
     val sheetSurface: Color
         get() = when {

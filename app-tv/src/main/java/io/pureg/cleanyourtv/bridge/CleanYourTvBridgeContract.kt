@@ -23,6 +23,7 @@ object CleanYourTvBridgeContract {
     const val EXTRA_INITIAL_TAB = "extra_initial_tab"
 
     const val TAB_OVERVIEW = "overview"
+    const val TAB_MONITOR = "monitor"
     const val TAB_PACKAGES = "packages"
     const val TAB_HOME = "home"
     const val TAB_ADB = "adb"

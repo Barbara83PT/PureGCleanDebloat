@@ -10,14 +10,24 @@
 
     <string name="companion_subtitle_standalone">Motor ADB sem fios, otimização reversível e complemento da PureG Launcher</string>
     <string name="companion_tab_clean">Limpar</string>
+    <string name="companion_tab_monitor">Monitor</string>
     <string name="companion_tab_home">PureG Launcher</string>
     <string name="companion_tab_adb">Sistema &amp; ADB</string>
     <string name="companion_clean_catalog_count">%1$d apps no catálogo</string>
     <string name="companion_clean_refresh">Atualizar</string>
     <string name="companion_clean_restore_all">Restaurar Tudo (%1$d)</string>
-    <string name="companion_clean_preset_safe">Recomendado (Seguro)</string>
-    <string name="companion_clean_preset_max">Máximo (Avançado)</string>
+    <string name="companion_clean_preset_safe">Seguro</string>
+    <string name="companion_clean_preset_max">Avançado</string>
+    <string name="companion_clean_preset_streaming">Streaming</string>
+    <string name="companion_clean_preset_unlisted">Outras</string>
     <string name="companion_clean_preset_disabled">Desativadas (%1$d)</string>
+    <string name="companion_clean_unlisted_banner">Estas apps não constam na lista validada do CleanYourTV. Desativá-las pode causar falhas na TV.</string>
+    <string name="companion_clean_badge_unlisted">Fora da lista</string>
+    <string name="companion_clean_badge_maximum">Avançado</string>
+    <string name="companion_clean_danger_dialog_title">Confirmar desativação de risco</string>
+    <string name="companion_clean_danger_dialog_message">Selecionou %1$d app(s) fora da lista validada do CleanYourTV. Desativar pacotes não validados pode causar falhas na TV. Pretende continuar?</string>
+    <string name="companion_clean_danger_dialog_cancel">Cancelar</string>
+    <string name="companion_clean_danger_dialog_confirm">Desativar mesmo assim</string>
     <string name="companion_clean_cat_telemetry">Telemetria, feedback e anúncios</string>
     <string name="companion_clean_cat_preinstalled">Apps pré-instaladas</string>
     <string name="companion_clean_cat_recommendations">Recomendações e Google TV</string>
@@ -28,7 +38,10 @@
     <string name="companion_clean_action_enable">Reativar %1$d apps</string>
     <string name="companion_clean_action_none_selected">Selecione apps acima para continuar</string>
     <string name="companion_clean_empty_active">Todas as apps elegíveis já estão desativadas.</string>
+    <string name="companion_clean_empty_streaming">Nenhuma app de streaming ativa encontrada.</string>
+    <string name="companion_clean_empty_unlisted">Nenhuma app fora da lista encontrada.</string>
     <string name="companion_clean_empty_disabled">Nenhuma app desativada encontrada.</string>
+    <string name="companion_clean_note_streaming">App pré-instalada · reversível a qualquer momento</string>
     <string name="companion_clean_note_talkback">Reativar se usar leitor de ecrã</string>
     <string name="companion_clean_note_voice">Desativar pode afetar pesquisa por voz / microfone</string>
     <string name="companion_clean_note_stock_launcher">Desativar apenas com a PureG Launcher como ecrã inicial</string>
@@ -61,4 +74,32 @@
     <string name="companion_launcher_short_ok">Launcher OK</string>
     <string name="companion_watch_next_adb_disconnected">ADB desligado (%1$s)</string>
     <string name="companion_watch_next_adb_connected">ADB (%1$s): %2$d Continuar a ver [%3$s], %4$d Pré-visualização [%5$s]</string>
+
+    <string name="companion_monitor_adb_required_notice">Ligue o ADB para CPU e processos em tempo real</string>
+    <string name="companion_monitor_connect_adb">Ligar ADB</string>
+    <string name="companion_monitor_cpu_label">CPU</string>
+    <string name="companion_monitor_ram_label">Memória</string>
+    <string name="companion_monitor_storage_label">Armazenamento</string>
+    <string name="companion_monitor_live_kernel">Kernel ao vivo</string>
+    <string name="companion_monitor_adb_off_short">Requer ADB</string>
+    <string name="companion_monitor_gb_ratio">%1$s de %2$s</string>
+    <string name="companion_monitor_chart_title">Últimos 60 segundos (CPU e RAM)</string>
+    <string name="companion_monitor_chart_start">60 s atrás</string>
+    <string name="companion_monitor_chart_now">agora</string>
+    <string name="companion_monitor_uptime_label">Ligada há</string>
+    <string name="companion_monitor_android_label">Android</string>
+    <string name="companion_monitor_processes_label">Processos ativos</string>
+    <string name="companion_monitor_top_processes_title">Processos em execução por RAM</string>
+    <string name="companion_monitor_processes_loading">A ler processos ativos…</string>
+    <string name="companion_monitor_processes_unavailable">A lista de processos requer ligação ADB ativa.</string>
+    <string name="companion_monitor_cleanyourtv_badge">CleanYourTV</string>
+
+    <string name="companion_impact_title">Impacto Real (Antes → Depois · %1$s)</string>
+    <string name="companion_impact_open_monitor">Abrir Monitor ao vivo</string>
+    <string name="companion_impact_stopped_summary">%1$d processo(s) ativo(s) encerrado(s) · %2$s RSS libertados</string>
+    <string name="companion_impact_mixed_summary">%1$d encerrado(s) (%2$s RSS) · %3$d já inativo(s) (bloqueado(s) no arranque)</string>
+    <string name="companion_impact_inactive_only_summary">%1$d app(s) já estava(m) inativa(s) (bloqueada(s) no arranque · 0 MB RSS ativo)</string>
+    <string name="companion_impact_restore_summary">%1$d app(s) restaurada(s) · leitura real atualizada</string>
+    <string name="companion_impact_ram_transition">RAM disponível: %1$s → %2$s (%3$s)</string>
+    <string name="companion_impact_proc_transition">Processos: %1$d → %2$d</string>
 </resources>

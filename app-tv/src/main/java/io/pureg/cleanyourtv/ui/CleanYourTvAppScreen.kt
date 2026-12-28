@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -28,12 +29,17 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -86,12 +92,14 @@ import java.util.Locale
 
 private enum class CompanionTab(val key: String) {
     CLEAN(CleanYourTvBridgeContract.TAB_OVERVIEW),
+    MONITOR(CleanYourTvBridgeContract.TAB_MONITOR),
     HOME(CleanYourTvBridgeContract.TAB_HOME),
     ADB_UPDATES(CleanYourTvBridgeContract.TAB_ADB),
     ;
 
     companion object {
         fun fromKey(key: String?): CompanionTab = when (key) {
+            CleanYourTvBridgeContract.TAB_MONITOR -> MONITOR
             CleanYourTvBridgeContract.TAB_HOME -> HOME
             CleanYourTvBridgeContract.TAB_ADB -> ADB_UPDATES
             CleanYourTvBridgeContract.TAB_OVERVIEW,
@@ -111,11 +119,36 @@ fun CleanYourTvAppScreen(
 ) {
     val context = LocalContext.current
     val resources = LocalResources.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val state by controller.uiState.collectAsStateWithLifecycle()
+    val monitorState by controller.monitorController.uiState.collectAsStateWithLifecycle()
     val updaterState by updaterController.uiState.collectAsStateWithLifecycle()
 
     var activeTab by remember(initialTabKey) {
         mutableStateOf(CompanionTab.fromKey(initialTabKey))
+    }
+
+    // Amostragem de 2000 ms ativa exclusivamente no separador Monitor e com Activity em RESUMED
+    DisposableEffect(activeTab, lifecycleOwner, controller) {
+        if (activeTab != CompanionTab.MONITOR) {
+            controller.monitorController.stopPolling()
+            return@DisposableEffect onDispose { }
+        }
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> controller.monitorController.startPolling(controller.adbEngine)
+                Lifecycle.Event.ON_STOP -> controller.monitorController.stopPolling()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            controller.monitorController.startPolling(controller.adbEngine)
+        }
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            controller.monitorController.stopPolling()
+        }
     }
     var activePreset by remember { mutableStateOf(CleanPresetMode.RECOMMENDED_SAFE) }
     var selectedPackages by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -124,6 +157,7 @@ fun CleanYourTvAppScreen(
     var showAdbWizardDialog by remember { mutableStateOf(false) }
     var showRestoreStockDialog by remember { mutableStateOf(false) }
     var showUpdaterDialog by remember { mutableStateOf(false) }
+    var pendingDangerBatch by remember { mutableStateOf<Pair<Map<String, Boolean>, Int>?>(null) }
     val primaryFocusRequester = remember { FocusRequester() }
 
     val actualDisabledCount = remember(state.allPackages) {
@@ -289,13 +323,35 @@ fun CleanYourTvAppScreen(
                     }
                 },
                 onRestoreAll = { controller.restoreAllPackages() },
-                onApplySelection = {
-                    if (selectedPackages.isNotEmpty()) {
+                onOpenMonitor = { activeTab = CompanionTab.MONITOR },
+                onDismissImpactReport = { controller.dismissImpactReport() },
+                onApplySelection = { visibleSelected ->
+                    if (visibleSelected.isNotEmpty()) {
                         val shouldDisable = activePreset != CleanPresetMode.DISABLED
-                        val desiredMap = selectedPackages.associateWith { shouldDisable }
-                        controller.applyCustomChanges(desiredMap)
+                        val desiredMap = visibleSelected.associateWith { shouldDisable }
+                        if (CleanCategoryCatalog.requiresDangerConfirmation(
+                                preset = activePreset,
+                                items = state.allPackages,
+                                selectedPackages = visibleSelected,
+                            )
+                        ) {
+                            val unlistedCount = CleanCategoryCatalog.selectedUnlistedPackages(
+                                items = state.allPackages,
+                                selectedPackages = visibleSelected,
+                            ).size
+                            pendingDangerBatch = desiredMap to unlistedCount
+                        } else {
+                            controller.applyCustomChanges(desiredMap)
+                        }
                     }
                 },
+                modifier = Modifier.weight(1f),
+            )
+
+            CompanionTab.MONITOR -> MonitorTabContent(
+                state = state,
+                monitorState = monitorState,
+                onConnectAdb = { controller.testConnection() },
                 modifier = Modifier.weight(1f),
             )
 
@@ -350,6 +406,17 @@ fun CleanYourTvAppScreen(
             onDismiss = { showUpdaterDialog = false },
         )
     }
+
+    pendingDangerBatch?.let { (desiredMap, unlistedCount) ->
+        UnlistedDangerConfirmDialog(
+            unlistedCount = unlistedCount,
+            onConfirm = {
+                pendingDangerBatch = null
+                controller.applyCustomChanges(desiredMap)
+            },
+            onDismiss = { pendingDangerBatch = null },
+        )
+    }
 }
 
 @Composable
@@ -363,7 +430,9 @@ private fun CleanTabContent(
     onTogglePackage: (String) -> Unit,
     onRefresh: () -> Unit,
     onRestoreAll: () -> Unit,
-    onApplySelection: () -> Unit,
+    onOpenMonitor: () -> Unit,
+    onDismissImpactReport: () -> Unit,
+    onApplySelection: (Set<String>) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val scheme = LocalPureGVisualScheme.current
@@ -373,9 +442,10 @@ private fun CleanTabContent(
     val visiblePackageSet = remember(groups) {
         groups.flatMap { it.items }.mapTo(HashSet()) { it.packageName }
     }
-    val effectiveSelectedCount = remember(selectedPackages, visiblePackageSet) {
-        selectedPackages.count { it in visiblePackageSet }
+    val visibleSelectedPackages = remember(selectedPackages, visiblePackageSet) {
+        selectedPackages.filterTo(LinkedHashSet()) { it in visiblePackageSet }
     }
+    val effectiveSelectedCount = visibleSelectedPackages.size
     val deviceTitle = remember(state.brand, state.model) {
         listOf(state.brand.trim(), state.model.trim())
             .filter { it.isNotEmpty() }
@@ -429,26 +499,65 @@ private fun CleanTabContent(
             }
         }
 
-        // Chips de pré-seleção rápida (sem nomes .txt)
-        FlowRow(
+        // 5 abas curtas e 100% disjuntas numa única linha horizontal com navegação D-Pad contínua
+        LazyRow(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(horizontal = 2.dp),
         ) {
-            PureGFilterChip(
-                label = stringResource(R.string.companion_clean_preset_safe),
-                selected = activePreset == CleanPresetMode.RECOMMENDED_SAFE,
-                onClick = { onSelectPreset(CleanPresetMode.RECOMMENDED_SAFE) },
-            )
-            PureGFilterChip(
-                label = stringResource(R.string.companion_clean_preset_max),
-                selected = activePreset == CleanPresetMode.MAXIMUM_ADVANCED,
-                onClick = { onSelectPreset(CleanPresetMode.MAXIMUM_ADVANCED) },
-            )
-            PureGFilterChip(
-                label = stringResource(R.string.companion_clean_preset_disabled, actualDisabledCount),
-                selected = activePreset == CleanPresetMode.DISABLED,
-                onClick = { onSelectPreset(CleanPresetMode.DISABLED) },
+            item(key = "preset_safe") {
+                PureGFilterChip(
+                    label = stringResource(R.string.companion_clean_preset_safe),
+                    selected = activePreset == CleanPresetMode.RECOMMENDED_SAFE,
+                    onClick = { onSelectPreset(CleanPresetMode.RECOMMENDED_SAFE) },
+                    compact = true,
+                )
+            }
+            item(key = "preset_max") {
+                PureGFilterChip(
+                    label = stringResource(R.string.companion_clean_preset_max),
+                    selected = activePreset == CleanPresetMode.MAXIMUM_ADVANCED,
+                    onClick = { onSelectPreset(CleanPresetMode.MAXIMUM_ADVANCED) },
+                    compact = true,
+                )
+            }
+            item(key = "preset_streaming") {
+                PureGFilterChip(
+                    label = stringResource(R.string.companion_clean_preset_streaming),
+                    selected = activePreset == CleanPresetMode.STREAMING,
+                    onClick = { onSelectPreset(CleanPresetMode.STREAMING) },
+                    compact = true,
+                )
+            }
+            item(key = "preset_unlisted") {
+                PureGFilterChip(
+                    label = stringResource(R.string.companion_clean_preset_unlisted),
+                    selected = activePreset == CleanPresetMode.UNLISTED_DANGER,
+                    onClick = { onSelectPreset(CleanPresetMode.UNLISTED_DANGER) },
+                    leadingIcon = Icons.Rounded.Warning,
+                    leadingIconTint = scheme.warning,
+                    compact = true,
+                )
+            }
+            item(key = "preset_disabled") {
+                PureGFilterChip(
+                    label = stringResource(R.string.companion_clean_preset_disabled, actualDisabledCount),
+                    selected = activePreset == CleanPresetMode.DISABLED,
+                    onClick = { onSelectPreset(CleanPresetMode.DISABLED) },
+                    compact = true,
+                )
+            }
+        }
+
+        if (activePreset == CleanPresetMode.UNLISTED_DANGER) {
+            UnlistedDangerBanner()
+        }
+
+        state.lastImpactReport?.let { impactReport ->
+            DebloatImpactReportCard(
+                report = impactReport,
+                onOpenMonitor = onOpenMonitor,
+                onDismiss = onDismissImpactReport,
             )
         }
 
@@ -462,12 +571,16 @@ private fun CleanTabContent(
         ) {
             if (groups.isEmpty()) {
                 item(key = "clean_empty") {
+                    val emptyMessage = when (activePreset) {
+                        CleanPresetMode.DISABLED -> stringResource(R.string.companion_clean_empty_disabled)
+                        CleanPresetMode.STREAMING -> stringResource(R.string.companion_clean_empty_streaming)
+                        CleanPresetMode.UNLISTED_DANGER -> stringResource(R.string.companion_clean_empty_unlisted)
+                        CleanPresetMode.RECOMMENDED_SAFE,
+                        CleanPresetMode.MAXIMUM_ADVANCED,
+                        -> stringResource(R.string.companion_clean_empty_active)
+                    }
                     PureGSectionCard(
-                        title = if (activePreset == CleanPresetMode.DISABLED) {
-                            stringResource(R.string.companion_clean_empty_disabled)
-                        } else {
-                            stringResource(R.string.companion_clean_empty_active)
-                        },
+                        title = emptyMessage,
                         description = "",
                         iconRes = R.drawable.ic_shield_clean,
                         accentColor = scheme.primary,
@@ -475,7 +588,7 @@ private fun CleanTabContent(
                 }
             } else {
                 groups.forEach { group ->
-                    val selectedInGroup = group.items.count { it.packageName in selectedPackages }
+                    val selectedInGroup = group.items.count { it.packageName in visibleSelectedPackages }
                     item(key = "cat_${group.category.name}") {
                         CategoryHeaderRow(
                             category = group.category,
@@ -490,7 +603,8 @@ private fun CleanTabContent(
                     ) { pkgItem ->
                         PackageCheckboxRow(
                             item = pkgItem,
-                            checked = pkgItem.packageName in selectedPackages,
+                            activePreset = activePreset,
+                            checked = pkgItem.packageName in visibleSelectedPackages,
                             onToggle = { onTogglePackage(pkgItem.packageName) },
                         )
                     }
@@ -503,8 +617,50 @@ private fun CleanTabContent(
             progress = state.progress,
             isDisabledView = activePreset == CleanPresetMode.DISABLED,
             selectedCount = effectiveSelectedCount,
-            onApply = onApplySelection,
+            onApply = { onApplySelection(visibleSelectedPackages) },
         )
+    }
+}
+
+@Composable
+private fun UnlistedDangerBanner() {
+    val scheme = LocalPureGVisualScheme.current
+    val shape = RoundedCornerShape(scheme.controlRadius)
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = shape,
+        colors = SurfaceDefaults.colors(
+            containerColor = scheme.dangerContainer,
+            contentColor = scheme.onDangerContainer,
+        ),
+        border = Border(
+            border = BorderStroke(1.dp, scheme.onDangerContainer.copy(alpha = 0.35f)),
+            shape = shape,
+        ),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Warning,
+                contentDescription = null,
+                tint = scheme.onDangerContainer,
+                modifier = Modifier.size(20.dp),
+            )
+            Text(
+                text = stringResource(R.string.companion_clean_unlisted_banner),
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.SemiBold,
+                color = scheme.onDangerContainer,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
@@ -577,13 +733,25 @@ private fun CategoryHeaderRow(
 @Composable
 private fun PackageCheckboxRow(
     item: ManagedPackageItem,
+    activePreset: CleanPresetMode,
     checked: Boolean,
     onToggle: () -> Unit,
 ) {
     val scheme = LocalPureGVisualScheme.current
     val shape = RoundedCornerShape(scheme.controlRadius)
     var isFocused by remember { mutableStateOf(false) }
-    val shortNote = shortPackageNoteOrNull(item)
+    val isStreaming = CleanCategoryCatalog.isStreamingItem(item)
+    val isUnlisted = CleanCategoryCatalog.isUnlistedOutsideCleanYourTv(item)
+    val isMaxOnly = CleanCategoryCatalog.isMaximumOnly(item)
+    val shortNote = if (isStreaming) {
+        stringResource(R.string.companion_clean_note_streaming)
+    } else {
+        shortPackageNoteOrNull(
+            item = item,
+            includeCatalogImpactForMaxOnly = isMaxOnly &&
+                (activePreset == CleanPresetMode.MAXIMUM_ADVANCED || activePreset == CleanPresetMode.DISABLED),
+        )
+    }
 
     Row(
         modifier = Modifier
@@ -629,7 +797,11 @@ private fun PackageCheckboxRow(
         ) {
             val titleColor = if (isFocused) scheme.itemFocusedText else LocalContentColor.current
             val subtitleColor = if (isFocused) scheme.focusSubtext else scheme.onSurfaceVariant
-            val noteColor = if (isFocused) scheme.itemFocusedText else scheme.warning
+            val noteColor = when {
+                isFocused -> scheme.itemFocusedText
+                isStreaming -> subtitleColor
+                else -> scheme.warning
+            }
 
             Row(
                 modifier = Modifier
@@ -646,14 +818,28 @@ private fun PackageCheckboxRow(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    Text(
-                        text = item.displayName,
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        color = titleColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = item.displayName,
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = titleColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        if (isUnlisted) {
+                            UnlistedDangerBadge(isParentFocused = isFocused)
+                        } else if (isMaxOnly &&
+                            (activePreset == CleanPresetMode.MAXIMUM_ADVANCED || activePreset == CleanPresetMode.DISABLED)
+                        ) {
+                            MaximumOnlyBadge(isParentFocused = isFocused)
+                        }
+                    }
                     Text(
                         text = item.packageName,
                         style = MaterialTheme.typography.bodySmall,
@@ -666,7 +852,7 @@ private fun PackageCheckboxRow(
                             text = shortNote,
                             style = MaterialTheme.typography.labelSmall,
                             color = noteColor,
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
@@ -674,6 +860,69 @@ private fun PackageCheckboxRow(
             }
         }
     }
+}
+
+@Composable
+private fun UnlistedDangerBadge(isParentFocused: Boolean) {
+    val scheme = LocalPureGVisualScheme.current
+    val pillShape = RoundedCornerShape(999.dp)
+    val borderColor = if (isParentFocused) {
+        scheme.itemFocusedText.copy(alpha = 0.45f)
+    } else {
+        scheme.onDangerContainer.copy(alpha = 0.35f)
+    }
+
+    Row(
+        modifier = Modifier
+            .clip(pillShape)
+            .background(scheme.dangerContainer, pillShape)
+            .border(1.dp, borderColor, pillShape)
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Warning,
+            contentDescription = null,
+            tint = scheme.onDangerContainer,
+            modifier = Modifier.size(13.dp),
+        )
+        Text(
+            text = stringResource(R.string.companion_clean_badge_unlisted),
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            color = scheme.onDangerContainer,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun MaximumOnlyBadge(isParentFocused: Boolean) {
+    val scheme = LocalPureGVisualScheme.current
+    val pillShape = RoundedCornerShape(999.dp)
+    val bgColor = if (isParentFocused) {
+        scheme.itemFocusedText.copy(alpha = 0.16f)
+    } else {
+        scheme.secondaryContainer
+    }
+    val fgColor = if (isParentFocused) {
+        scheme.itemFocusedText
+    } else {
+        scheme.onSecondaryContainer
+    }
+
+    Text(
+        text = stringResource(R.string.companion_clean_badge_maximum),
+        style = MaterialTheme.typography.labelSmall,
+        fontWeight = FontWeight.SemiBold,
+        color = fgColor,
+        maxLines = 1,
+        modifier = Modifier
+            .clip(pillShape)
+            .background(bgColor, pillShape)
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+    )
 }
 
 private enum class CheckboxVisualState {
@@ -861,7 +1110,10 @@ private fun categoryTitleRes(category: CleanCategory): Int = when (category) {
 }
 
 @Composable
-private fun shortPackageNoteOrNull(item: ManagedPackageItem): String? {
+private fun shortPackageNoteOrNull(
+    item: ManagedPackageItem,
+    includeCatalogImpactForMaxOnly: Boolean = false,
+): String? {
     val lower = item.packageName.lowercase(Locale.ROOT)
     return when {
         "talkback" in lower -> stringResource(R.string.companion_clean_note_talkback)
@@ -869,7 +1121,83 @@ private fun shortPackageNoteOrNull(item: ManagedPackageItem): String? {
             stringResource(R.string.companion_clean_note_voice)
         CleanYourTvParser.isStockLauncherPackage(lower) ->
             stringResource(R.string.companion_clean_note_stock_launcher)
+        includeCatalogImpactForMaxOnly && item.impactDescriptionRes != 0 ->
+            stringResource(item.impactDescriptionRes)
         else -> null
+    }
+}
+
+@Composable
+private fun UnlistedDangerConfirmDialog(
+    unlistedCount: Int,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val scheme = LocalPureGVisualScheme.current
+    val cancelFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        runCatching { cancelFocusRequester.requestFocus() }
+    }
+
+    PureGTvDialog(onDismissRequest = onDismiss) {
+        PureGGlassDialogSurface(modifier = Modifier.widthIn(min = 480.dp, max = 660.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(scheme.controlRadius))
+                            .background(scheme.dangerContainer),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Warning,
+                            contentDescription = null,
+                            tint = scheme.onDangerContainer,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                    Text(
+                        text = stringResource(R.string.companion_clean_danger_dialog_title),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = scheme.onSurface,
+                    )
+                }
+
+                Text(
+                    text = stringResource(R.string.companion_clean_danger_dialog_message, unlistedCount),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = scheme.onSurfaceVariant,
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
+                ) {
+                    PureGFilterChip(
+                        label = stringResource(R.string.companion_clean_danger_dialog_cancel),
+                        selected = true,
+                        onClick = onDismiss,
+                        modifier = Modifier.focusRequester(cancelFocusRequester),
+                    )
+                    PureGFilterChip(
+                        label = stringResource(R.string.companion_clean_danger_dialog_confirm),
+                        selected = false,
+                        onClick = onConfirm,
+                    )
+                }
+            }
+        }
     }
 }
 

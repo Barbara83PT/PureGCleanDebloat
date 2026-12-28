@@ -50,31 +50,126 @@ class CleanCategoryCatalogTest {
     }
 
     @Test
-    fun `agrupa e pre-seleciona corretamente para Seguro, Maximo e Desativadas`() {
+    fun `isolamento estrito e disjunto entre Seguro, Avancado, Streaming, Outras e Desativadas`() {
         val items = listOf(
             sampleItem("com.google.android.feedback", isSafe = true, isHard = true),
             sampleItem("com.google.android.play.games", isSafe = false, isHard = true),
+            // Streaming (mesmo que aparecam no catalogo safe/hard, pertencem exclusivamente a Streaming)
+            sampleItem("com.netflix.ninja", isSafe = true, isHard = true),
+            sampleItem("com.google.android.youtube.tv", isSafe = false, isHard = true),
+            sampleItem("com.disney.disneyplus", isSafe = false, isHard = false),
             sampleItem("com.android.printspooler", isDisabled = true, isSafe = true, isHard = true),
             sampleItem("org.unknown.customtool", isSafe = false, isHard = false),
+            sampleItem("org.unknown.disabledtool", isDisabled = true, isSafe = false, isHard = false),
+            sampleItem("com.spotify.tv.android", isDisabled = true, isSafe = false, isHard = false),
+            // Pacotes criticos protegidos nunca devem aparecer em nenhuma aba de desativacao
+            sampleItem("android", isSafe = false, isHard = false),
+            sampleItem("com.android.systemui", isSafe = false, isHard = false),
+            sampleItem("com.android.settings", isSafe = false, isHard = false),
+            sampleItem("io.pureg.launcher", isSafe = false, isHard = false),
+            sampleItem("io.pureg.cleandebloat", isSafe = false, isHard = false),
         )
 
-        val activeGroups = CleanCategoryCatalog.groupPackages(items, CleanPresetMode.RECOMMENDED_SAFE)
-        assertEquals(3, activeGroups.sumOf { it.items.size })
-        assertTrue(activeGroups.flatMap { it.items }.none { it.isDisabled })
+        // 1. Seguro: exclusivamente pacotes ativos do perfil seguro (sem Streaming)
+        val safeGroups = CleanCategoryCatalog.groupPackages(items, CleanPresetMode.RECOMMENDED_SAFE)
+        val safeVisible = safeGroups.flatMap { it.items }.map { it.packageName }.toSet()
+        assertEquals(setOf("com.google.android.feedback"), safeVisible)
+        assertEquals(
+            setOf("com.google.android.feedback"),
+            CleanCategoryCatalog.defaultSelection(items, CleanPresetMode.RECOMMENDED_SAFE),
+        )
 
-        val safeSelection = CleanCategoryCatalog.defaultSelection(items, CleanPresetMode.RECOMMENDED_SAFE)
-        assertEquals(setOf("com.google.android.feedback"), safeSelection)
+        // 2. Avancado: exclusivamente extras CleanYourTV (Maximo - Seguro, sem Streaming) e selecao inicial 0
+        val maxGroups = CleanCategoryCatalog.groupPackages(items, CleanPresetMode.MAXIMUM_ADVANCED)
+        val maxVisibleItems = maxGroups.flatMap { it.items }
+        val maxVisible = maxVisibleItems.map { it.packageName }.toSet()
+        assertEquals(setOf("com.google.android.play.games"), maxVisible)
+        assertTrue(maxVisibleItems.all { CleanCategoryCatalog.isMaximumOnly(it) })
+        assertTrue(maxVisibleItems.all { CleanCategoryCatalog.isInCleanYourTvCatalog(it) })
+        assertTrue(CleanCategoryCatalog.defaultSelection(items, CleanPresetMode.MAXIMUM_ADVANCED).isEmpty())
 
-        val maxSelection = CleanCategoryCatalog.defaultSelection(items, CleanPresetMode.MAXIMUM_ADVANCED)
-        assertEquals(setOf("com.google.android.feedback", "com.google.android.play.games"), maxSelection)
+        // 3. Streaming: exclusivamente apps curadas ativas, selecao inicial 0, sem risco/perigo
+        val streamingGroups = CleanCategoryCatalog.groupPackages(items, CleanPresetMode.STREAMING)
+        val streamingItems = streamingGroups.flatMap { it.items }
+        val streamingVisible = streamingItems.map { it.packageName }.toSet()
+        assertEquals(
+            setOf("com.netflix.ninja", "com.google.android.youtube.tv", "com.disney.disneyplus"),
+            streamingVisible,
+        )
+        assertTrue(streamingItems.all { CleanCategoryCatalog.isStreamingItem(it) })
+        assertTrue(streamingItems.none { CleanCategoryCatalog.isUnlistedOutsideCleanYourTv(it) })
+        assertTrue(CleanCategoryCatalog.defaultSelection(items, CleanPresetMode.STREAMING).isEmpty())
+        assertFalse(
+            CleanCategoryCatalog.requiresDangerConfirmation(
+                preset = CleanPresetMode.STREAMING,
+                items = items,
+                selectedPackages = setOf("com.netflix.ninja", "com.google.android.youtube.tv"),
+            ),
+        )
 
+        // 4. Outras: apenas nao listados fora de Seguro/Avancado/Streaming, exclui protegidos, selecao 0 e aciona confirmacao
+        val unlistedGroups = CleanCategoryCatalog.groupPackages(items, CleanPresetMode.UNLISTED_DANGER)
+        val unlistedVisible = unlistedGroups.flatMap { it.items }.map { it.packageName }.toSet()
+        assertEquals(setOf("org.unknown.customtool"), unlistedVisible)
+        assertEquals(1, CleanCategoryCatalog.countUnlistedActive(items))
+        assertTrue(CleanCategoryCatalog.defaultSelection(items, CleanPresetMode.UNLISTED_DANGER).isEmpty())
+
+        // Invariante de intersecao vazia dois a dois entre as 4 abas ativas
+        val activeSets = listOf(safeVisible, maxVisible, streamingVisible, unlistedVisible)
+        for (i in activeSets.indices) {
+            for (j in i + 1 until activeSets.size) {
+                assertTrue(
+                    "Abas $i e $j nao podem partilhar pacotes: ${activeSets[i] intersect activeSets[j]}",
+                    (activeSets[i] intersect activeSets[j]).isEmpty(),
+                )
+            }
+        }
+
+        assertFalse(
+            CleanCategoryCatalog.requiresDangerConfirmation(
+                preset = CleanPresetMode.UNLISTED_DANGER,
+                items = items,
+                selectedPackages = emptySet(),
+            ),
+        )
+        assertTrue(
+            CleanCategoryCatalog.requiresDangerConfirmation(
+                preset = CleanPresetMode.UNLISTED_DANGER,
+                items = items,
+                selectedPackages = setOf("org.unknown.customtool"),
+            ),
+        )
+        assertFalse(
+            CleanCategoryCatalog.requiresDangerConfirmation(
+                preset = CleanPresetMode.RECOMMENDED_SAFE,
+                items = items,
+                selectedPackages = setOf("com.google.android.feedback"),
+            ),
+        )
+
+        // 5. Desativadas (N): apenas desativados (CleanYourTV, Streaming e Outras), sem marcar Streaming como perigo
         val disabledGroups = CleanCategoryCatalog.groupPackages(items, CleanPresetMode.DISABLED)
-        assertEquals(1, disabledGroups.size)
-        assertEquals(listOf("com.android.printspooler"), disabledGroups.first().items.map { it.packageName })
-
-        val disabledSelection = CleanCategoryCatalog.defaultSelection(items, CleanPresetMode.DISABLED)
-        assertEquals(setOf("com.android.printspooler"), disabledSelection)
-        assertEquals(1, CleanCategoryCatalog.countActualDisabled(items))
+        val disabledItems = disabledGroups.flatMap { it.items }
+        assertEquals(
+            setOf("com.android.printspooler", "org.unknown.disabledtool", "com.spotify.tv.android"),
+            disabledItems.map { it.packageName }.toSet(),
+        )
+        assertTrue(CleanCategoryCatalog.isInCleanYourTvCatalog(disabledItems.first { it.packageName == "com.android.printspooler" }))
+        assertTrue(CleanCategoryCatalog.isUnlistedOutsideCleanYourTv(disabledItems.first { it.packageName == "org.unknown.disabledtool" }))
+        assertTrue(CleanCategoryCatalog.isStreamingItem(disabledItems.first { it.packageName == "com.spotify.tv.android" }))
+        assertFalse(CleanCategoryCatalog.isUnlistedOutsideCleanYourTv(disabledItems.first { it.packageName == "com.spotify.tv.android" }))
+        assertEquals(
+            setOf("com.android.printspooler", "org.unknown.disabledtool", "com.spotify.tv.android"),
+            CleanCategoryCatalog.defaultSelection(items, CleanPresetMode.DISABLED),
+        )
+        assertEquals(3, CleanCategoryCatalog.countActualDisabled(items))
+        assertFalse(
+            CleanCategoryCatalog.requiresDangerConfirmation(
+                preset = CleanPresetMode.DISABLED,
+                items = items,
+                selectedPackages = setOf("org.unknown.disabledtool"),
+            ),
+        )
     }
 
     @Test
