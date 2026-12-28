@@ -19,19 +19,26 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -45,8 +52,13 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.tv.material3.Border
@@ -217,12 +229,22 @@ fun PureGFilterChip(
         border = TvFocusDefaults.chipBorder(shape = shape),
         scale = TvFocusDefaults.chipScale(),
     ) {
-        val horizontalPadding = if (compact) 12.dp else 16.dp
-        val verticalPadding = if (compact) 8.dp else 9.dp
+        val isCompactNothing = compact && scheme.profile.isNothing
+        val horizontalPadding = when {
+            isCompactNothing -> 8.dp
+            compact -> 12.dp
+            else -> 16.dp
+        }
+        val verticalPadding = when {
+            isCompactNothing -> 7.dp
+            compact -> 8.dp
+            else -> 9.dp
+        }
+        val iconGap = if (isCompactNothing) 4.dp else 6.dp
         Row(
             modifier = Modifier.padding(horizontal = horizontalPadding, vertical = verticalPadding),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(iconGap),
         ) {
             if (leadingIcon != null) {
                 val effectiveTint = when {
@@ -234,13 +256,15 @@ fun PureGFilterChip(
                     imageVector = leadingIcon,
                     contentDescription = null,
                     tint = effectiveTint,
-                    modifier = Modifier.size(15.dp),
+                    modifier = Modifier.size(if (isCompactNothing) 14.dp else 15.dp),
                 )
             }
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelLarge.copy(
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    fontSize = if (isCompactNothing) 12.sp else MaterialTheme.typography.labelLarge.fontSize,
+                    letterSpacing = if (isCompactNothing) 0.sp else MaterialTheme.typography.labelLarge.letterSpacing,
                 ),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -648,4 +672,122 @@ fun PureGTvTextField(
             )
         }
     }
+}
+
+/**
+ * Aplica desvanecimento suave no topo e/ou na base de listas roláveis (`LazyColumn`),
+ * evitando cortes secos de cartões. Desligado em Modo Ultra-Leve (`enabled = false`).
+ */
+fun Modifier.verticalFadingEdges(
+    topHeight: Dp = 14.dp,
+    bottomHeight: Dp = 18.dp,
+    enabled: Boolean = true,
+): Modifier {
+    if (!enabled || (topHeight <= 0.dp && bottomHeight <= 0.dp)) return this
+    return this
+        .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+        .drawWithContent {
+            drawContent()
+            val h = size.height
+            if (h <= 1f) return@drawWithContent
+            val topPx = topHeight.toPx().coerceIn(0f, h * 0.45f)
+            val bottomPx = bottomHeight.toPx().coerceIn(0f, h * 0.45f)
+            val topStop = (topPx / h).coerceIn(0f, 0.45f)
+            val bottomStop = (1f - bottomPx / h).coerceIn(0.55f, 1f)
+            drawRect(
+                brush = Brush.verticalGradient(
+                    0f to if (topPx > 0f) Color.Transparent else Color.Black,
+                    topStop to Color.Black,
+                    bottomStop to Color.Black,
+                    1f to if (bottomPx > 0f) Color.Transparent else Color.Black,
+                ),
+                blendMode = BlendMode.DstIn,
+            )
+        }
+}
+
+/**
+ * Controla a seleção automática ao focar na barra lateral D-Pad com debounce curto (`140 ms`),
+ * espelhando exatamente o comportamento de `PureG Launcher`.
+ */
+internal class FocusSelectionDebouncer(
+    private val scope: CoroutineScope,
+    private val debounceMillis: Long = DEFAULT_DEBOUNCE_MILLIS,
+) {
+    private var pendingJob: Job? = null
+    private var pendingKey: Any? = null
+
+    fun onItemFocusChanged(
+        key: Any,
+        isFocused: Boolean,
+        isAlreadySelected: Boolean,
+        onSelect: () -> Unit,
+    ) {
+        if (!isFocused) {
+            if (pendingKey == key) {
+                cancel()
+            }
+            return
+        }
+        if (isAlreadySelected) {
+            cancel()
+            return
+        }
+        if (pendingKey == key && pendingJob?.isActive == true) {
+            return
+        }
+        pendingJob?.cancel()
+        pendingKey = key
+        pendingJob = scope.launch {
+            delay(debounceMillis.coerceAtLeast(0L))
+            pendingKey = null
+            onSelect()
+        }
+    }
+
+    fun confirmNow(onSelect: () -> Unit) {
+        cancel()
+        onSelect()
+    }
+
+    fun cancel() {
+        pendingJob?.cancel()
+        pendingJob = null
+        pendingKey = null
+    }
+
+    companion object {
+        const val DEFAULT_DEBOUNCE_MILLIS = 140L
+    }
+}
+
+@Composable
+internal fun rememberFocusSelectionDebouncer(
+    debounceMillis: Long = FocusSelectionDebouncer.DEFAULT_DEBOUNCE_MILLIS,
+): FocusSelectionDebouncer {
+    val scope = rememberCoroutineScope()
+    val debouncer = remember(scope, debounceMillis) {
+        FocusSelectionDebouncer(scope = scope, debounceMillis = debounceMillis)
+    }
+    DisposableEffect(debouncer) {
+        onDispose { debouncer.cancel() }
+    }
+    return debouncer
+}
+
+internal fun Modifier.autoSelectOnFocus(
+    debouncer: FocusSelectionDebouncer,
+    key: Any,
+    isSelected: Boolean,
+    onFocusStateChange: ((Boolean) -> Unit)? = null,
+    onSelect: () -> Unit,
+): Modifier = onFocusChanged { focusState ->
+    val focused = focusState.isFocused
+    onFocusStateChange?.invoke(focused)
+    debouncer.onItemFocusChanged(
+        key = key,
+        isFocused = focused,
+        isAlreadySelected = isSelected,
+        onSelect = onSelect,
+    )
 }

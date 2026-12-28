@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -38,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -63,6 +65,7 @@ import io.pureg.cleanyourtv.bridge.CleanYourTvBridgeContract
 import io.pureg.cleanyourtv.core.R as CoreR
 import io.pureg.cleanyourtv.ui.components.PureGFilterChip
 import io.pureg.cleanyourtv.ui.components.PureGLinearProgressBar
+import io.pureg.cleanyourtv.ui.components.verticalFadingEdges
 import io.pureg.cleanyourtv.ui.theme.LocalPureGVisualScheme
 import io.pureg.cleanyourtv.ui.theme.LocalUltraLightMode
 import io.pureg.cleanyourtv.ui.theme.TvFocusDefaults
@@ -131,6 +134,12 @@ internal object CompanionUpdatesPolicy {
         return clean.substring(0, 10)
     }
 
+    fun shortRepositoryName(slug: String): String {
+        val clean = slug.trim()
+        if (clean.isEmpty()) return ""
+        return clean.substringAfterLast('/').ifBlank { clean }
+    }
+
     fun extractReadableNotes(rawNotes: String): List<String> {
         if (rawNotes.isBlank()) return emptyList()
         val shaRegex = Regex("^[a-fA-F0-9]{64}\\b")
@@ -154,14 +163,17 @@ internal object CompanionUpdatesPolicy {
 internal fun GitHubUpdaterInlinePane(
     controller: GitHubUpdaterController,
     onBack: () -> Unit,
+    activeSidebarFocusRequester: FocusRequester,
+    entryFocusRequester: FocusRequester = remember { FocusRequester() },
     modifier: Modifier = Modifier,
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
     val state by controller.uiState.collectAsStateWithLifecycle()
     val scheme = LocalPureGVisualScheme.current
     val ultraLight = LocalUltraLightMode.current
+    val listState = rememberLazyListState()
 
-    val primaryActionFocusRequester = remember { FocusRequester() }
+    val backButtonFocusRequester = remember { FocusRequester() }
     val cancelActionFocusRequester = remember { FocusRequester() }
 
     val canOfferDownload = remember(state.currentVersionName, state.latestRelease?.tagName) {
@@ -172,15 +184,21 @@ internal fun GitHubUpdaterInlinePane(
     val readableNotes = remember(state.latestRelease?.notes) {
         CompanionUpdatesPolicy.extractReadableNotes(state.latestRelease?.notes.orEmpty())
     }
+    val shortRepoName = remember(state.repositorySlug) {
+        CompanionUpdatesPolicy.shortRepositoryName(state.repositorySlug)
+    }
 
     LaunchedEffect(Unit) {
         controller.refreshCapabilities()
         if (state.phase == UpdatePhase.IDLE) {
             controller.checkForUpdates()
         }
+        listState.scrollToItem(0)
         withFrameNanos { }
-        val target = if (isTransferActive) cancelActionFocusRequester else primaryActionFocusRequester
+        val target = if (isTransferActive) cancelActionFocusRequester else entryFocusRequester
         runCatching { target.requestFocus() }
+        withFrameNanos { }
+        listState.scrollToItem(0)
     }
 
     // Mantém o foco D-Pad estável quando entra em transferência (o botão principal dá lugar ao Cancelar)
@@ -189,8 +207,10 @@ internal fun GitHubUpdaterInlinePane(
         if (isTransferActive) {
             runCatching { cancelActionFocusRequester.requestFocus() }
         } else {
-            runCatching { primaryActionFocusRequester.requestFocus() }
+            runCatching { entryFocusRequester.requestFocus() }
         }
+        withFrameNanos { }
+        listState.scrollToItem(0)
     }
 
     DisposableEffect(lifecycleOwner) {
@@ -207,7 +227,7 @@ internal fun GitHubUpdaterInlinePane(
 
     Column(
         modifier = modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         // Cabeçalho inline com botão de regresso a Sistema & ADB + versão instalada vs. repositório público
         Row(
@@ -221,6 +241,11 @@ internal fun GitHubUpdaterInlinePane(
                 leadingIcon = Icons.AutoMirrored.Rounded.ArrowBack,
                 onClick = onBack,
                 compact = true,
+                modifier = Modifier
+                    .focusRequester(backButtonFocusRequester)
+                    .focusProperties {
+                        left = activeSidebarFocusRequester
+                    },
             )
             Column(
                 modifier = Modifier.weight(1f),
@@ -245,7 +270,7 @@ internal fun GitHubUpdaterInlinePane(
                     text = stringResource(
                         R.string.companion_updater_installed_vs_latest,
                         state.currentVersionName,
-                        state.repositorySlug,
+                        shortRepoName,
                     ),
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontFamily = scheme.labelFont,
@@ -259,11 +284,17 @@ internal fun GitHubUpdaterInlinePane(
         }
 
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .weight(1f)
-                .fillMaxWidth(),
-            contentPadding = PaddingValues(vertical = 2.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+                .fillMaxWidth()
+                .verticalFadingEdges(
+                    topHeight = if (listState.canScrollBackward) 12.dp else 0.dp,
+                    bottomHeight = if (listState.canScrollForward) 16.dp else 0.dp,
+                    enabled = !ultraLight,
+                ),
+            contentPadding = PaddingValues(top = 4.dp, bottom = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             state.latestRelease?.let { release ->
                 item(key = "inline_updater_version_comparison") {
@@ -280,8 +311,9 @@ internal fun GitHubUpdaterInlinePane(
                     state = state,
                     canOfferDownload = canOfferDownload,
                     ultraLight = ultraLight,
-                    primaryFocusRequester = primaryActionFocusRequester,
+                    primaryFocusRequester = entryFocusRequester,
                     cancelFocusRequester = cancelActionFocusRequester,
+                    backButtonFocusRequester = backButtonFocusRequester,
                     onPrimaryAction = {
                         when {
                             canOfferDownload &&
@@ -312,6 +344,7 @@ internal fun GitHubUpdaterInlinePane(
                 item(key = "inline_updater_permission_card") {
                     InlineUpdaterPermissionCard(
                         onClick = controller::openUnknownSourcesPermission,
+                        activeSidebarFocusRequester = activeSidebarFocusRequester,
                     )
                 }
             }
@@ -360,8 +393,8 @@ private fun InlineUpdaterVersionHeader(
             .clip(containerShape)
             .background(cardBg, containerShape)
             .border(BorderStroke(1.dp, cardBorder), containerShape)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -477,6 +510,7 @@ private fun InlineUpdaterUnifiedActionCard(
     ultraLight: Boolean,
     primaryFocusRequester: FocusRequester,
     cancelFocusRequester: FocusRequester,
+    backButtonFocusRequester: FocusRequester,
     onPrimaryAction: () -> Unit,
     onCancelDownload: () -> Unit,
     onBack: () -> Unit,
@@ -589,8 +623,8 @@ private fun InlineUpdaterUnifiedActionCard(
             .clip(containerShape)
             .background(cardBg, containerShape)
             .border(BorderStroke(1.dp, cardBorder), containerShape)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(horizontal = 16.dp, vertical = 11.dp),
+        verticalArrangement = Arrangement.spacedBy(9.dp),
     ) {
         // Indicador de 4 etapas (Verificar -> Transferir -> Validar SHA-256 -> Instalar)
         Row(
@@ -788,19 +822,32 @@ private fun InlineUpdaterUnifiedActionCard(
                     label = stringResource(R.string.companion_updater_cancel),
                     selected = true,
                     onClick = onCancelDownload,
-                    modifier = Modifier.focusRequester(cancelFocusRequester),
+                    modifier = Modifier
+                        .focusRequester(cancelFocusRequester)
+                        .focusProperties {
+                            left = backButtonFocusRequester
+                            up = backButtonFocusRequester
+                        },
                 )
             } else {
                 PureGFilterChip(
                     label = primaryActionLabel,
                     selected = canOfferDownload || state.phase == UpdatePhase.CHECKING,
                     onClick = onPrimaryAction,
-                    modifier = Modifier.focusRequester(primaryFocusRequester),
+                    modifier = Modifier
+                        .focusRequester(primaryFocusRequester)
+                        .focusProperties {
+                            left = backButtonFocusRequester
+                            up = backButtonFocusRequester
+                        },
                 )
                 PureGFilterChip(
                     label = stringResource(R.string.app_menu_close),
                     selected = false,
                     onClick = onBack,
+                    modifier = Modifier.focusProperties {
+                        up = backButtonFocusRequester
+                    },
                 )
             }
         }
@@ -841,6 +888,7 @@ private fun InlineIndeterminateProgressBar(
 @Composable
 private fun InlineUpdaterPermissionCard(
     onClick: () -> Unit,
+    activeSidebarFocusRequester: FocusRequester,
 ) {
     val scheme = LocalPureGVisualScheme.current
     val isNothing = scheme.profile.isNothing
@@ -852,7 +900,10 @@ private fun InlineUpdaterPermissionCard(
         onClick = onClick,
         modifier = Modifier
             .fillMaxWidth()
-            .onFocusChanged { isFocused = it.isFocused },
+            .onFocusChanged { isFocused = it.isFocused }
+            .focusProperties {
+                left = activeSidebarFocusRequester
+            },
         shape = ClickableSurfaceDefaults.shape(shape = cardShape),
         colors = TvFocusDefaults.cardColors(
             containerColor = if (scheme.profile.isMaterial) scheme.surfaceContainerHigh else scheme.cardSurface,

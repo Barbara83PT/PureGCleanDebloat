@@ -401,14 +401,23 @@ object CleanCategoryCatalog {
 
     /**
      * Garante um nome amigável e legível para o título da app, evitando repetir
-     * o `packageName` técnico quando o `PackageManager` devolve o próprio pacote como label.
+     * o `packageName` técnico ou exibir nomes crus de classes Java (ex.: `com.android...Application`)
+     * quando o `PackageManager` não fornece uma etiqueta humana.
      */
     fun resolveFriendlyName(rawLabel: String?, packageName: String): String {
         val cleaned = rawLabel?.trim().orEmpty()
-        if (cleaned.isNotEmpty() && !cleaned.equals(packageName, ignoreCase = true)) {
+        if (cleaned.isNotEmpty() && !isRawTechnicalLabel(cleaned, packageName)) {
             return cleaned
         }
         return CleanYourTvParser.friendlyFallbackLabel(packageName)
+    }
+
+    private fun isRawTechnicalLabel(label: String, packageName: String): Boolean {
+        if (label.equals(packageName, ignoreCase = true)) return true
+        if (packageName.isNotBlank() && label.startsWith("$packageName.", ignoreCase = true)) return true
+        // Nome qualificado de classe Java/Android sem espaços (ex.: com.android.foo.BarApplication)
+        if (!label.contains(' ') && label.count { it == '.' } >= 2) return true
+        return false
     }
 
     /**

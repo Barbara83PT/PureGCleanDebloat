@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -46,11 +47,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -74,6 +77,7 @@ import io.pureg.cleanyourtv.cleanyourtv.CleanCategoryGroup
 import io.pureg.cleanyourtv.cleanyourtv.CleanPresetMode
 import io.pureg.cleanyourtv.cleanyourtv.CleanYourTvParser
 import io.pureg.cleanyourtv.cleanyourtv.ManagedPackageItem
+import io.pureg.cleanyourtv.cleanyourtv.TargetDeviceSpec
 import io.pureg.cleanyourtv.core.R as CoreR
 import io.pureg.cleanyourtv.system.LauncherCompanionLocator
 import io.pureg.cleanyourtv.ui.components.PureGActionRowCard
@@ -84,13 +88,39 @@ import io.pureg.cleanyourtv.ui.components.PureGSectionCard
 import io.pureg.cleanyourtv.ui.components.PureGStatusPill
 import io.pureg.cleanyourtv.ui.components.PureGTvDialog
 import io.pureg.cleanyourtv.ui.components.PureGTvTextField
+import io.pureg.cleanyourtv.ui.components.verticalFadingEdges
 import io.pureg.cleanyourtv.ui.theme.LocalPureGVisualScheme
+import io.pureg.cleanyourtv.ui.theme.LocalUltraLightMode
 import io.pureg.cleanyourtv.ui.theme.TvFocusDefaults
 import io.pureg.cleanyourtv.updater.GitHubUpdaterController
 import io.pureg.cleanyourtv.updater.UpdatePhase
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
+
+internal object CompanionUiHelpers {
+    /**
+     * Resolve o subtítulo do cartão «Fixar PureG Launcher no Botão Home» refletindo
+     * o estado real do ADB e da launcher predefinida.
+     */
+    fun resolvePinHomeSubtitleRes(
+        isPureGDefaultHome: Boolean,
+        adbStatus: AdbConnectionStatus,
+    ): Int = when {
+        isPureGDefaultHome -> CoreR.string.debloat_pureg_default_home_badge
+        adbStatus == AdbConnectionStatus.CONNECTED -> R.string.companion_pin_pureg_home_adb_ready
+        else -> CoreR.string.home_button_adb_required
+    }
+
+    /**
+     * Formata rótulo de ação do rodapé em pt-PT com pluralização correta (`1 app` vs `N apps`).
+     */
+    fun formatCleanActionLabelPt(selectedCount: Int, isDisabledView: Boolean): String {
+        val verb = if (isDisabledView) "Reativar" else "Desativar"
+        val noun = if (selectedCount == 1) "app" else "apps"
+        return "$verb $selectedCount $noun"
+    }
+}
 
 private enum class CompanionTab(val key: String) {
     CLEAN(CleanYourTvBridgeContract.TAB_OVERVIEW),
@@ -161,8 +191,29 @@ fun CleanYourTvAppScreen(
     var showInlineUpdatesPane by remember { mutableStateOf(false) }
     var restoreUpdatesEntryFocus by remember { mutableStateOf(false) }
     var pendingDangerBatch by remember { mutableStateOf<Pair<Map<String, Boolean>, Int>?>(null) }
-    val primaryFocusRequester = remember { FocusRequester() }
+    val sidebarFocusRequesters = remember {
+        CompanionNavItems.associate { it.key to FocusRequester() }
+    }
+    val primaryFocusRequester = sidebarFocusRequesters.getValue(CompanionNavItems.first().key)
+    val cleanActiveTabFocusRequester = remember { FocusRequester() }
+    val monitorFirstFocusRequester = remember { FocusRequester() }
+    val homeFirstFocusRequester = remember { FocusRequester() }
+    val adbFirstFocusRequester = remember { FocusRequester() }
+    val inlineUpdatesFirstFocusRequester = remember { FocusRequester() }
     val updatesEntryFocusRequester = remember { FocusRequester() }
+    val adbScrollState = rememberScrollState()
+
+    val activeSidebarFocusRequester = sidebarFocusRequesters[activeTab.key] ?: primaryFocusRequester
+    val activeContentFocusRequester = when (activeTab) {
+        CompanionTab.CLEAN -> cleanActiveTabFocusRequester
+        CompanionTab.MONITOR -> monitorFirstFocusRequester
+        CompanionTab.HOME -> homeFirstFocusRequester
+        CompanionTab.ADB_UPDATES -> if (showInlineUpdatesPane) {
+            inlineUpdatesFirstFocusRequester
+        } else {
+            adbFirstFocusRequester
+        }
+    }
 
     val handleBackFromInlineUpdates = {
         showInlineUpdatesPane = false
@@ -321,7 +372,8 @@ fun CleanYourTvAppScreen(
             activeTab = nextTab
         },
         onClose = onClose,
-        firstFocusRequester = primaryFocusRequester,
+        sidebarFocusRequesters = sidebarFocusRequesters,
+        activeContentFocusRequester = activeContentFocusRequester,
     ) {
         when (activeTab) {
             CompanionTab.CLEAN -> CleanTabContent(
@@ -329,6 +381,8 @@ fun CleanYourTvAppScreen(
                 activePreset = activePreset,
                 selectedPackages = selectedPackages,
                 actualDisabledCount = actualDisabledCount,
+                activeTabFocusRequester = cleanActiveTabFocusRequester,
+                activeSidebarFocusRequester = activeSidebarFocusRequester,
                 onSelectPreset = { preset ->
                     activePreset = preset
                     selectedPackages = CleanCategoryCatalog.defaultSelection(state.allPackages, preset)
@@ -376,11 +430,15 @@ fun CleanYourTvAppScreen(
                 state = state,
                 monitorState = monitorState,
                 onConnectAdb = { controller.testConnection() },
+                firstFocusRequester = monitorFirstFocusRequester,
+                activeSidebarFocusRequester = activeSidebarFocusRequester,
                 modifier = Modifier.weight(1f),
             )
 
             CompanionTab.HOME -> HomeAndLauncherTabContent(
                 state = state,
+                firstFocusRequester = homeFirstFocusRequester,
+                activeSidebarFocusRequester = activeSidebarFocusRequester,
                 onPinPuregHome = { controller.pinPureGAsHomeLauncher() },
                 onRepairRecovery = { controller.repairRecoveryConflictNow() },
                 onGrantTvListings = { controller.grantReadTvListingsToLauncher() },
@@ -394,20 +452,31 @@ fun CleanYourTvAppScreen(
                 GitHubUpdaterInlinePane(
                     controller = updaterController,
                     onBack = handleBackFromInlineUpdates,
+                    activeSidebarFocusRequester = activeSidebarFocusRequester,
+                    entryFocusRequester = inlineUpdatesFirstFocusRequester,
                     modifier = Modifier.weight(1f),
                 )
             } else {
                 LaunchedEffect(restoreUpdatesEntryFocus) {
                     if (restoreUpdatesEntryFocus) {
-                        restoreUpdatesEntryFocus = false
                         withFrameNanos { }
-                        runCatching { updatesEntryFocusRequester.requestFocus() }
+                        adbScrollState.scrollTo(adbScrollState.maxValue)
+                        withFrameNanos { }
+                        val focused = runCatching { updatesEntryFocusRequester.requestFocus() }.isSuccess
+                        if (!focused) {
+                            withFrameNanos { }
+                            runCatching { updatesEntryFocusRequester.requestFocus() }
+                        }
+                        restoreUpdatesEntryFocus = false
                     }
                 }
                 AdbAndUpdatesTabContent(
                     state = state,
                     updaterState = updaterState,
+                    scrollState = adbScrollState,
+                    firstFocusRequester = adbFirstFocusRequester,
                     updatesEntryFocusRequester = updatesEntryFocusRequester,
+                    activeSidebarFocusRequester = activeSidebarFocusRequester,
                     onTestAdb = { controller.testConnection() },
                     onOpenAdbWizard = { showAdbWizardDialog = true },
                     onSyncCatalog = { controller.syncCatalog() },
@@ -459,6 +528,8 @@ private fun CleanTabContent(
     activePreset: CleanPresetMode,
     selectedPackages: Set<String>,
     actualDisabledCount: Int,
+    activeTabFocusRequester: FocusRequester,
+    activeSidebarFocusRequester: FocusRequester,
     onSelectPreset: (CleanPresetMode) -> Unit,
     onToggleCategory: (CleanCategoryGroup) -> Unit,
     onTogglePackage: (String) -> Unit,
@@ -470,6 +541,13 @@ private fun CleanTabContent(
     modifier: Modifier = Modifier,
 ) {
     val scheme = LocalPureGVisualScheme.current
+    val ultraLight = LocalUltraLightMode.current
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(activePreset) {
+        listState.scrollToItem(0)
+    }
+
     val groups = remember(state.allPackages, activePreset) {
         CleanCategoryCatalog.groupPackages(state.allPackages, activePreset)
     }
@@ -480,12 +558,13 @@ private fun CleanTabContent(
         selectedPackages.filterTo(LinkedHashSet()) { it in visiblePackageSet }
     }
     val effectiveSelectedCount = visibleSelectedPackages.size
-    val deviceTitle = remember(state.brand, state.model) {
-        listOf(state.brand.trim(), state.model.trim())
-            .filter { it.isNotEmpty() }
-            .distinctBy { it.lowercase(Locale.ROOT) }
-            .joinToString(" ")
-            .ifEmpty { state.device.ifEmpty { "Android TV" } }
+    val deviceTitle = remember(state.brand, state.manufacturer, state.model, state.device) {
+        TargetDeviceSpec.formatDisplayName(
+            brand = state.brand,
+            manufacturer = state.manufacturer,
+            model = state.model,
+            device = state.device,
+        )
     }
 
     Column(
@@ -536,7 +615,7 @@ private fun CleanTabContent(
         // 5 abas curtas e 100% disjuntas numa única linha horizontal com navegação D-Pad contínua
         LazyRow(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (scheme.profile.isNothing) 5.dp else 8.dp),
             contentPadding = PaddingValues(horizontal = 2.dp),
         ) {
             item(key = "preset_safe") {
@@ -545,6 +624,17 @@ private fun CleanTabContent(
                     selected = activePreset == CleanPresetMode.RECOMMENDED_SAFE,
                     onClick = { onSelectPreset(CleanPresetMode.RECOMMENDED_SAFE) },
                     compact = true,
+                    modifier = Modifier
+                        .then(
+                            if (activePreset == CleanPresetMode.RECOMMENDED_SAFE) {
+                                Modifier.focusRequester(activeTabFocusRequester)
+                            } else {
+                                Modifier
+                            },
+                        )
+                        .focusProperties {
+                            left = activeSidebarFocusRequester
+                        },
                 )
             }
             item(key = "preset_max") {
@@ -553,6 +643,11 @@ private fun CleanTabContent(
                     selected = activePreset == CleanPresetMode.MAXIMUM_ADVANCED,
                     onClick = { onSelectPreset(CleanPresetMode.MAXIMUM_ADVANCED) },
                     compact = true,
+                    modifier = if (activePreset == CleanPresetMode.MAXIMUM_ADVANCED) {
+                        Modifier.focusRequester(activeTabFocusRequester)
+                    } else {
+                        Modifier
+                    },
                 )
             }
             item(key = "preset_streaming") {
@@ -561,6 +656,11 @@ private fun CleanTabContent(
                     selected = activePreset == CleanPresetMode.STREAMING,
                     onClick = { onSelectPreset(CleanPresetMode.STREAMING) },
                     compact = true,
+                    modifier = if (activePreset == CleanPresetMode.STREAMING) {
+                        Modifier.focusRequester(activeTabFocusRequester)
+                    } else {
+                        Modifier
+                    },
                 )
             }
             item(key = "preset_unlisted") {
@@ -571,6 +671,11 @@ private fun CleanTabContent(
                     leadingIcon = Icons.Rounded.Warning,
                     leadingIconTint = scheme.warning,
                     compact = true,
+                    modifier = if (activePreset == CleanPresetMode.UNLISTED_DANGER) {
+                        Modifier.focusRequester(activeTabFocusRequester)
+                    } else {
+                        Modifier
+                    },
                 )
             }
             item(key = "preset_disabled") {
@@ -579,6 +684,11 @@ private fun CleanTabContent(
                     selected = activePreset == CleanPresetMode.DISABLED,
                     onClick = { onSelectPreset(CleanPresetMode.DISABLED) },
                     compact = true,
+                    modifier = if (activePreset == CleanPresetMode.DISABLED) {
+                        Modifier.focusRequester(activeTabFocusRequester)
+                    } else {
+                        Modifier
+                    },
                 )
             }
         }
@@ -595,11 +705,17 @@ private fun CleanTabContent(
             )
         }
 
-        // Lista em árvore agrupada por categorias com checkboxes
+        // Lista em árvore agrupada por categorias com checkboxes e desvanecimento suave
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .weight(1f)
-                .fillMaxWidth(),
+                .fillMaxWidth()
+                .verticalFadingEdges(
+                    topHeight = if (listState.canScrollBackward) 14.dp else 0.dp,
+                    bottomHeight = if (listState.canScrollForward) 18.dp else 0.dp,
+                    enabled = !ultraLight,
+                ),
             contentPadding = PaddingValues(vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -628,6 +744,7 @@ private fun CleanTabContent(
                             category = group.category,
                             selectedCount = selectedInGroup,
                             totalCount = group.items.size,
+                            activeSidebarFocusRequester = activeSidebarFocusRequester,
                             onClick = { onToggleCategory(group) },
                         )
                     }
@@ -639,6 +756,7 @@ private fun CleanTabContent(
                             item = pkgItem,
                             activePreset = activePreset,
                             checked = pkgItem.packageName in visibleSelectedPackages,
+                            activeSidebarFocusRequester = activeSidebarFocusRequester,
                             onToggle = { onTogglePackage(pkgItem.packageName) },
                         )
                     }
@@ -651,6 +769,7 @@ private fun CleanTabContent(
             progress = state.progress,
             isDisabledView = activePreset == CleanPresetMode.DISABLED,
             selectedCount = effectiveSelectedCount,
+            activeSidebarFocusRequester = activeSidebarFocusRequester,
             onApply = { onApplySelection(visibleSelectedPackages) },
         )
     }
@@ -703,6 +822,7 @@ private fun CategoryHeaderRow(
     category: CleanCategory,
     selectedCount: Int,
     totalCount: Int,
+    activeSidebarFocusRequester: FocusRequester,
     onClick: () -> Unit,
 ) {
     val scheme = LocalPureGVisualScheme.current
@@ -720,7 +840,10 @@ private fun CategoryHeaderRow(
         modifier = Modifier
             .fillMaxWidth()
             .padding(top = 6.dp)
-            .onFocusChanged { isFocused = it.isFocused },
+            .onFocusChanged { isFocused = it.isFocused }
+            .focusProperties {
+                left = activeSidebarFocusRequester
+            },
         shape = ClickableSurfaceDefaults.shape(shape = shape),
         colors = TvFocusDefaults.cardColors(
             containerColor = scheme.surfaceContainerHigh,
@@ -769,6 +892,7 @@ private fun PackageCheckboxRow(
     item: ManagedPackageItem,
     activePreset: CleanPresetMode,
     checked: Boolean,
+    activeSidebarFocusRequester: FocusRequester,
     onToggle: () -> Unit,
 ) {
     val scheme = LocalPureGVisualScheme.current
@@ -819,7 +943,10 @@ private fun PackageCheckboxRow(
             onClick = onToggle,
             modifier = Modifier
                 .weight(1f)
-                .onFocusChanged { isFocused = it.isFocused },
+                .onFocusChanged { isFocused = it.isFocused }
+                .focusProperties {
+                    left = activeSidebarFocusRequester
+                },
             shape = ClickableSurfaceDefaults.shape(shape = shape),
             colors = TvFocusDefaults.cardColors(
                 containerColor = scheme.cardSurface,
@@ -1020,6 +1147,7 @@ private fun CleanFooterActionBar(
     progress: OperationProgress?,
     isDisabledView: Boolean,
     selectedCount: Int,
+    activeSidebarFocusRequester: FocusRequester,
     onApply: () -> Unit,
 ) {
     val scheme = LocalPureGVisualScheme.current
@@ -1082,16 +1210,24 @@ private fun CleanFooterActionBar(
                 Text(
                     text = if (selectedCount > 0) {
                         if (isDisabledView) {
-                            stringResource(R.string.companion_clean_action_enable, selectedCount)
+                            pluralStringResource(
+                                R.plurals.companion_clean_footer_summary_enable,
+                                selectedCount,
+                                selectedCount,
+                            )
                         } else {
-                            stringResource(R.string.companion_clean_action_disable, selectedCount)
+                            pluralStringResource(
+                                R.plurals.companion_clean_footer_summary_disable,
+                                selectedCount,
+                                selectedCount,
+                            )
                         }
                     } else {
                         stringResource(R.string.companion_clean_action_none_selected)
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = if (selectedCount > 0) scheme.onSurface else scheme.onSurfaceVariant,
-                    fontWeight = if (selectedCount > 0) FontWeight.SemiBold else FontWeight.Normal,
+                    fontWeight = if (selectedCount > 0) FontWeight.Medium else FontWeight.Normal,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
@@ -1101,7 +1237,13 @@ private fun CleanFooterActionBar(
                     Spacer(modifier = Modifier.width(12.dp))
                     Surface(
                         onClick = onApply,
-                        modifier = Modifier.onFocusChanged { actionFocused = it.isFocused },
+                        modifier = Modifier
+                            .onFocusChanged { actionFocused = it.isFocused }
+                            .focusProperties {
+                                down = FocusRequester.Cancel
+                                right = FocusRequester.Cancel
+                                left = activeSidebarFocusRequester
+                            },
                         shape = ClickableSurfaceDefaults.shape(shape = buttonShape),
                         colors = ClickableSurfaceDefaults.colors(
                             containerColor = scheme.primary,
@@ -1118,9 +1260,17 @@ private fun CleanFooterActionBar(
                         val labelColor = if (actionFocused) scheme.itemFocusedText else scheme.onPrimary
                         Text(
                             text = if (isDisabledView) {
-                                stringResource(R.string.companion_clean_action_enable, selectedCount)
+                                pluralStringResource(
+                                    R.plurals.companion_clean_action_enable_plural,
+                                    selectedCount,
+                                    selectedCount,
+                                )
                             } else {
-                                stringResource(R.string.companion_clean_action_disable, selectedCount)
+                                pluralStringResource(
+                                    R.plurals.companion_clean_action_disable_plural,
+                                    selectedCount,
+                                    selectedCount,
+                                )
                             },
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
@@ -1238,6 +1388,8 @@ private fun UnlistedDangerConfirmDialog(
 @Composable
 private fun HomeAndLauncherTabContent(
     state: CleanYourTvUiState,
+    firstFocusRequester: FocusRequester,
+    activeSidebarFocusRequester: FocusRequester,
     onPinPuregHome: () -> Unit,
     onRepairRecovery: () -> Unit,
     onGrantTvListings: () -> Unit,
@@ -1247,8 +1399,21 @@ private fun HomeAndLauncherTabContent(
     modifier: Modifier = Modifier,
 ) {
     val scheme = LocalPureGVisualScheme.current
+    val ultraLight = LocalUltraLightMode.current
+    val listState = rememberLazyListState()
+    val pinHomeSubtitleRes = CompanionUiHelpers.resolvePinHomeSubtitleRes(
+        isPureGDefaultHome = state.isPureGDefaultHome,
+        adbStatus = state.adbStatus,
+    )
     LazyColumn(
-        modifier = modifier.fillMaxSize(),
+        state = listState,
+        modifier = modifier
+            .fillMaxSize()
+            .verticalFadingEdges(
+                topHeight = if (listState.canScrollBackward) 12.dp else 0.dp,
+                bottomHeight = if (listState.canScrollForward) 16.dp else 0.dp,
+                enabled = !ultraLight,
+            ),
         contentPadding = PaddingValues(vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -1264,14 +1429,15 @@ private fun HomeAndLauncherTabContent(
         item(key = "pin_home") {
             PureGActionRowCard(
                 title = stringResource(R.string.companion_pin_pureg_home),
-                subtitle = if (state.isPureGDefaultHome) {
-                    stringResource(CoreR.string.debloat_pureg_default_home_badge)
-                } else {
-                    stringResource(CoreR.string.home_button_adb_required)
-                },
+                subtitle = stringResource(pinHomeSubtitleRes),
                 iconVector = Icons.Rounded.Home,
                 accentColor = if (state.isPureGDefaultHome) scheme.success else scheme.primary,
                 onClick = onPinPuregHome,
+                modifier = Modifier
+                    .focusRequester(firstFocusRequester)
+                    .focusProperties {
+                        left = activeSidebarFocusRequester
+                    },
             )
         }
         item(key = "restore_stock") {
@@ -1282,6 +1448,9 @@ private fun HomeAndLauncherTabContent(
                 accentColor = scheme.primary,
                 trailingText = stringResource(R.string.settings_restore_stock_action),
                 onClick = onOpenRestoreStock,
+                modifier = Modifier.focusProperties {
+                    left = activeSidebarFocusRequester
+                },
             )
         }
         if (state.verifiedLauncherPackage != null) {
@@ -1292,6 +1461,9 @@ private fun HomeAndLauncherTabContent(
                     iconVector = Icons.Rounded.Home,
                     accentColor = scheme.success,
                     onClick = onOpenLauncher,
+                    modifier = Modifier.focusProperties {
+                        left = activeSidebarFocusRequester
+                    },
                 )
             }
         }
@@ -1311,6 +1483,9 @@ private fun HomeAndLauncherTabContent(
                 iconRes = R.drawable.ic_shield_clean,
                 accentColor = scheme.primary,
                 onClick = onGrantRestrictedSettings,
+                modifier = Modifier.focusProperties {
+                    left = activeSidebarFocusRequester
+                },
             )
         }
         item(key = "grant_tv") {
@@ -1324,6 +1499,9 @@ private fun HomeAndLauncherTabContent(
                 iconRes = R.drawable.ic_tv,
                 accentColor = if (state.hasReadTvListings) scheme.success else scheme.primary,
                 onClick = onGrantTvListings,
+                modifier = Modifier.focusProperties {
+                    left = activeSidebarFocusRequester
+                },
             )
         }
         item(key = "repair_recovery") {
@@ -1333,6 +1511,9 @@ private fun HomeAndLauncherTabContent(
                 iconRes = R.drawable.ic_shield_clean,
                 accentColor = scheme.tertiary,
                 onClick = onRepairRecovery,
+                modifier = Modifier.focusProperties {
+                    left = activeSidebarFocusRequester
+                },
             )
         }
     }
@@ -1342,7 +1523,10 @@ private fun HomeAndLauncherTabContent(
 private fun AdbAndUpdatesTabContent(
     state: CleanYourTvUiState,
     updaterState: io.pureg.cleanyourtv.updater.GitHubUpdaterUiState,
+    scrollState: androidx.compose.foundation.ScrollState,
+    firstFocusRequester: FocusRequester,
     updatesEntryFocusRequester: FocusRequester,
+    activeSidebarFocusRequester: FocusRequester,
     onTestAdb: () -> Unit,
     onOpenAdbWizard: () -> Unit,
     onSyncCatalog: () -> Unit,
@@ -1350,6 +1534,7 @@ private fun AdbAndUpdatesTabContent(
     modifier: Modifier = Modifier,
 ) {
     val scheme = LocalPureGVisualScheme.current
+    val ultraLight = LocalUltraLightMode.current
     val lastSync = remember(state.catalog.syncedAtMillis) {
         if (state.catalog.syncedAtMillis > 0L) {
             DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
@@ -1388,61 +1573,76 @@ private fun AdbAndUpdatesTabContent(
             CompanionUpdatesPolicy.formatVersionTag(updaterState.latestRelease.tagName)
         else -> stringResource(CoreR.string.settings_updater_badge)
     }
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(vertical = 4.dp),
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .verticalFadingEdges(
+                topHeight = if (scrollState.canScrollBackward) 12.dp else 0.dp,
+                bottomHeight = if (scrollState.canScrollForward) 16.dp else 0.dp,
+                enabled = !ultraLight,
+            )
+            .verticalScroll(scrollState)
+            .padding(vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        item(key = "adb_wizard") {
-            PureGActionRowCard(
-                title = stringResource(CoreR.string.adb_wizard_title),
-                subtitle = stringResource(CoreR.string.adb_key_fingerprint_format, state.keyFingerprint),
-                iconRes = R.drawable.ic_wifi,
-                accentColor = scheme.primary,
-                onClick = onOpenAdbWizard,
-            )
-        }
-        item(key = "adb_test") {
-            PureGActionRowCard(
-                title = stringResource(CoreR.string.adb_test_connection),
-                subtitle = if (state.hasWriteSecureSettings) {
-                    stringResource(CoreR.string.adb_write_secure_granted)
-                } else {
-                    stringResource(CoreR.string.adb_write_secure_pending)
+        PureGActionRowCard(
+            title = stringResource(CoreR.string.adb_wizard_title),
+            subtitle = stringResource(CoreR.string.adb_key_fingerprint_format, state.keyFingerprint),
+            iconRes = R.drawable.ic_wifi,
+            accentColor = scheme.primary,
+            onClick = onOpenAdbWizard,
+            modifier = Modifier
+                .focusRequester(firstFocusRequester)
+                .focusProperties {
+                    left = activeSidebarFocusRequester
                 },
-                iconVector = Icons.Rounded.Refresh,
-                accentColor = if (state.adbStatus == AdbConnectionStatus.CONNECTED) {
-                    scheme.success
-                } else {
-                    scheme.primary
+        )
+        PureGActionRowCard(
+            title = stringResource(CoreR.string.adb_test_connection),
+            subtitle = if (state.hasWriteSecureSettings) {
+                stringResource(CoreR.string.adb_write_secure_granted)
+            } else {
+                stringResource(CoreR.string.adb_write_secure_pending)
+            },
+            iconVector = Icons.Rounded.Refresh,
+            accentColor = if (state.adbStatus == AdbConnectionStatus.CONNECTED) {
+                scheme.success
+            } else {
+                scheme.primary
+            },
+            onClick = onTestAdb,
+            modifier = Modifier.focusProperties {
+                left = activeSidebarFocusRequester
+            },
+        )
+        PureGActionRowCard(
+            title = stringResource(CoreR.string.cleanyourtv_sync_button),
+            subtitle = if (lastSync != null) {
+                stringResource(CoreR.string.debloat_last_sync_format, lastSync)
+            } else {
+                stringResource(CoreR.string.debloat_last_sync_offline)
+            },
+            iconVector = Icons.Rounded.Refresh,
+            accentColor = scheme.primary,
+            onClick = onSyncCatalog,
+            modifier = Modifier.focusProperties {
+                left = activeSidebarFocusRequester
+            },
+        )
+        PureGActionRowCard(
+            title = stringResource(CoreR.string.settings_updater_title),
+            subtitle = updaterSubtitle,
+            iconRes = R.drawable.ic_shield_clean,
+            accentColor = if (canOfferUpdate) scheme.secondary else scheme.success,
+            trailingText = updaterBadge,
+            onClick = onOpenUpdater,
+            modifier = Modifier
+                .focusRequester(updatesEntryFocusRequester)
+                .focusProperties {
+                    left = activeSidebarFocusRequester
+                    down = FocusRequester.Cancel
                 },
-                onClick = onTestAdb,
-            )
-        }
-        item(key = "catalog_sync") {
-            PureGActionRowCard(
-                title = stringResource(CoreR.string.cleanyourtv_sync_button),
-                subtitle = if (lastSync != null) {
-                    stringResource(CoreR.string.debloat_last_sync_format, lastSync)
-                } else {
-                    stringResource(CoreR.string.debloat_last_sync_offline)
-                },
-                iconVector = Icons.Rounded.Refresh,
-                accentColor = scheme.primary,
-                onClick = onSyncCatalog,
-            )
-        }
-        item(key = "github_updater") {
-            PureGActionRowCard(
-                title = stringResource(CoreR.string.settings_updater_title),
-                subtitle = updaterSubtitle,
-                iconRes = R.drawable.ic_shield_clean,
-                accentColor = if (canOfferUpdate) scheme.secondary else scheme.success,
-                trailingText = updaterBadge,
-                onClick = onOpenUpdater,
-                modifier = Modifier.focusRequester(updatesEntryFocusRequester),
-            )
-        }
+        )
     }
 }
 

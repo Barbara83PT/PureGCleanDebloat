@@ -209,5 +209,58 @@ class CleanCategoryCatalogTest {
         val resolved = CleanCategoryCatalog.resolveFriendlyName(unknownPkg, unknownPkg)
         assertNotEquals(unknownPkg, resolved)
         assertEquals("Telemetry Service", resolved)
+
+        // Fallback contra nomes crus de classe Java qualificados (ex.: OnDevicePersonalizationApplication)
+        val odpPkg = "com.android.ondevicepersonalization.services"
+        val odpRawClass = "com.android.ondevicepersonalization.services.OnDevicePersonalizationApplication"
+        assertEquals(
+            "Personalização no dispositivo",
+            CleanCategoryCatalog.resolveFriendlyName(odpRawClass, odpPkg),
+        )
+        assertEquals(
+            "Telemetry Service",
+            CleanCategoryCatalog.resolveFriendlyName(
+                "com.vendor.sample.telemetry_service.TelemetryApplication",
+                unknownPkg,
+            ),
+        )
+    }
+
+    @Test
+    fun `TargetDeviceSpec deduplica fabricante e modelo no titulo do equipamento`() {
+        assertEquals(
+            "Google TV Streamer",
+            TargetDeviceSpec.formatDisplayName(
+                brand = "google",
+                manufacturer = "Google",
+                model = "Google TV Streamer",
+                device = "kirkwood",
+            ),
+        )
+        assertEquals(
+            "Xiaomi Mi Box S",
+            TargetDeviceSpec.formatDisplayName(
+                brand = "xiaomi",
+                manufacturer = "Xiaomi",
+                model = "Mi Box S",
+                device = "mdz22ab",
+            ),
+        )
+        assertEquals(
+            "NVIDIA SHIELD Android TV",
+            TargetDeviceSpec(
+                manufacturer = "NVIDIA",
+                brand = "NVIDIA",
+                model = "SHIELD Android TV",
+                device = "darcy",
+                androidRelease = "11",
+                sdkInt = 30,
+                isGoogleTv = false,
+            ).displayName(),
+        )
+        assertEquals(
+            "Android TV",
+            TargetDeviceSpec.formatDisplayName(brand = "", manufacturer = "", model = "", device = ""),
+        )
     }
 }

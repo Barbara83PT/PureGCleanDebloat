@@ -16,8 +16,8 @@ android {
         applicationId = "io.pureg.cleandebloat"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1010
-        versionName = "0.1.3"
+        versionCode = 1011
+        versionName = "0.1.4"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

@@ -198,8 +198,16 @@ object TvFocusDefaults {
     @Composable
     fun chipBorder(shape: Shape = PureGPillShape): SelectableSurfaceBorder {
         val scheme = LocalPureGVisualScheme.current
+        val normalBorder = if (scheme.itemNormalBorder.alpha > 0f) {
+            Border(
+                border = BorderStroke(1.dp, scheme.itemNormalBorder),
+                shape = shape,
+            )
+        } else {
+            Border.None
+        }
         return SelectableSurfaceDefaults.border(
-            border = Border.None,
+            border = normalBorder,
             focusedBorder = Border(
                 border = BorderStroke(scheme.focusBorderWidth, scheme.itemFocusedBorder),
                 shape = shape,

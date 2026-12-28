@@ -17,15 +17,23 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -38,6 +46,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Border
+import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
@@ -51,21 +60,38 @@ import io.pureg.cleanyourtv.cleanyourtv.PackageProcessSummary
 import io.pureg.cleanyourtv.cleanyourtv.SystemTelemetryParser
 import io.pureg.cleanyourtv.ui.components.PureGFilterChip
 import io.pureg.cleanyourtv.ui.components.PureGStatusPill
+import io.pureg.cleanyourtv.ui.components.verticalFadingEdges
 import io.pureg.cleanyourtv.ui.theme.LocalPureGVisualScheme
+import io.pureg.cleanyourtv.ui.theme.LocalUltraLightMode
+import io.pureg.cleanyourtv.ui.theme.TvFocusDefaults
+import io.pureg.cleanyourtv.ui.theme.TvPureGVisualScheme
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
+
+/**
+ * Resolve a cor de destaque do medidor **Armazenamento** garantindo diferenciação visual
+ * face a **CPU** (`scheme.primary`) e **Memória** (`scheme.success`) nos 3 temas (Material, Glass e Nothing).
+ */
+internal fun resolveMonitorStorageAccentColor(scheme: TvPureGVisualScheme): Color =
+    if (scheme.profile.isMaterial) scheme.tertiary else scheme.warning
 
 @Composable
 internal fun MonitorTabContent(
     state: CleanYourTvUiState,
     monitorState: LiveMonitorUiState,
     onConnectAdb: () -> Unit,
+    firstFocusRequester: FocusRequester,
+    activeSidebarFocusRequester: FocusRequester,
     modifier: Modifier = Modifier,
 ) {
     val scheme = LocalPureGVisualScheme.current
+    val ultraLight = LocalUltraLightMode.current
+    val listState = rememberLazyListState()
     val snapshot = monitorState.latest
     val adbConnected = state.adbStatus == AdbConnectionStatus.CONNECTED && snapshot?.isAdbConnected == true
+    val storageAccent = remember(scheme) { resolveMonitorStorageAccentColor(scheme) }
+    val focusBorderColor = if (scheme.profile.isGlass) scheme.focusRingColor else scheme.itemFocusedBorder
 
     val cleanYourTvPackages = remember(state.allPackages) {
         state.allPackages
@@ -83,9 +109,16 @@ internal fun MonitorTabContent(
     }
 
     LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        state = listState,
+        modifier = modifier
+            .fillMaxSize()
+            .verticalFadingEdges(
+                topHeight = if (listState.canScrollBackward) 12.dp else 0.dp,
+                bottomHeight = if (listState.canScrollForward) 16.dp else 0.dp,
+                enabled = !ultraLight,
+            ),
+        contentPadding = PaddingValues(vertical = 2.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (!adbConnected) {
             item(key = "monitor_adb_notice") {
@@ -133,25 +166,47 @@ internal fun MonitorTabContent(
             }
         }
 
-        // Cartão principal com 3 medidores circulares: CPU, Memória e Armazenamento
+        // Cartão principal com 3 medidores circulares: CPU, Memória e Armazenamento (focável por D-Pad)
         item(key = "monitor_gauges") {
             val cardShape = RoundedCornerShape(scheme.cardRadius)
             Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = cardShape,
-                colors = SurfaceDefaults.colors(
+                onClick = {},
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(firstFocusRequester)
+                    .focusProperties {
+                        left = activeSidebarFocusRequester
+                    },
+                shape = ClickableSurfaceDefaults.shape(shape = cardShape),
+                colors = ClickableSurfaceDefaults.colors(
                     containerColor = scheme.cardSurface,
                     contentColor = scheme.onSurface,
+                    focusedContainerColor = scheme.cardSurface,
+                    focusedContentColor = scheme.onSurface,
+                    pressedContainerColor = scheme.cardSurface,
+                    pressedContentColor = scheme.onSurface,
                 ),
-                border = Border(
-                    border = BorderStroke(1.dp, scheme.sheetBorder),
-                    shape = cardShape,
+                border = ClickableSurfaceDefaults.border(
+                    border = Border(
+                        border = BorderStroke(1.dp, scheme.sheetBorder),
+                        shape = cardShape,
+                    ),
+                    focusedBorder = Border(
+                        border = BorderStroke(scheme.focusBorderWidth, focusBorderColor),
+                        shape = cardShape,
+                    ),
+                    pressedBorder = Border(
+                        border = BorderStroke(scheme.focusBorderWidth, focusBorderColor),
+                        shape = cardShape,
+                    ),
                 ),
+                scale = TvFocusDefaults.cardScale(isListRow = true),
+                glow = TvFocusDefaults.cardGlow(),
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 18.dp, vertical = 16.dp),
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -197,41 +252,63 @@ internal fun MonitorTabContent(
                                 formatGb(it.totalBytes),
                             )
                         } ?: "—",
-                        accentColor = scheme.tertiary,
+                        accentColor = storageAccent,
                         modifier = Modifier.weight(1f),
                     )
                 }
             }
         }
 
-        // Gráfico linear dos últimos 60 segundos (CPU e RAM em tempo real)
+        // Gráfico linear dos últimos 60 segundos (CPU e RAM em tempo real — focável por D-Pad)
         item(key = "monitor_chart") {
             TelemetryHistoryChartCard(
                 history = monitorState.history,
                 cpuColor = scheme.primary,
                 ramColor = scheme.success,
+                activeSidebarFocusRequester = activeSidebarFocusRequester,
             )
         }
 
-        // Cartão compacto com estado da box: Ligada há, Android, Processos ativos
+        // Cartão compacto com estado da box: Ligada há, Android, Processos ativos (focável por D-Pad)
         item(key = "monitor_box_status") {
             val cardShape = RoundedCornerShape(scheme.controlRadius)
             Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = cardShape,
-                colors = SurfaceDefaults.colors(
+                onClick = {},
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusProperties {
+                        left = activeSidebarFocusRequester
+                    },
+                shape = ClickableSurfaceDefaults.shape(shape = cardShape),
+                colors = ClickableSurfaceDefaults.colors(
                     containerColor = scheme.cardSurface,
                     contentColor = scheme.onSurface,
+                    focusedContainerColor = scheme.cardSurface,
+                    focusedContentColor = scheme.onSurface,
+                    pressedContainerColor = scheme.cardSurface,
+                    pressedContentColor = scheme.onSurface,
                 ),
-                border = Border(
-                    border = BorderStroke(1.dp, scheme.sheetBorder),
-                    shape = cardShape,
+                border = ClickableSurfaceDefaults.border(
+                    border = Border(
+                        border = BorderStroke(1.dp, scheme.sheetBorder),
+                        shape = cardShape,
+                    ),
+                    focusedBorder = Border(
+                        border = BorderStroke(scheme.focusBorderWidth, focusBorderColor),
+                        shape = cardShape,
+                    ),
+                    pressedBorder = Border(
+                        border = BorderStroke(scheme.focusBorderWidth, focusBorderColor),
+                        shape = cardShape,
+                    ),
                 ),
+                scale = TvFocusDefaults.cardScale(isListRow = true),
+                glow = TvFocusDefaults.cardGlow(),
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 18.dp, vertical = 12.dp),
+                        .padding(horizontal = 16.dp, vertical = 9.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -288,6 +365,7 @@ internal fun MonitorTabContent(
                     friendlyName = packageDisplayNames[summary.packageName]
                         ?: CleanCategoryCatalog.resolveFriendlyName(null, summary.packageName),
                     isInCleanYourTv = summary.packageName in cleanYourTvPackages,
+                    activeSidebarFocusRequester = activeSidebarFocusRequester,
                 )
             }
         }
@@ -309,14 +387,14 @@ private fun CircularMetricGauge(
     Column(
         modifier = modifier.padding(horizontal = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Box(
-            modifier = Modifier.size(86.dp),
+            modifier = Modifier.size(72.dp),
             contentAlignment = Alignment.Center,
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
-                val strokeWidth = 8.dp.toPx()
+                val strokeWidth = 7.dp.toPx()
                 val inset = strokeWidth / 2f
                 val arcSize = Size(size.width - strokeWidth, size.height - strokeWidth)
                 val topLeft = Offset(inset, inset)
@@ -376,27 +454,50 @@ private fun TelemetryHistoryChartCard(
     history: List<TelemetryHistoryPoint>,
     cpuColor: Color,
     ramColor: Color,
+    activeSidebarFocusRequester: FocusRequester,
 ) {
     val scheme = LocalPureGVisualScheme.current
     val cardShape = RoundedCornerShape(scheme.controlRadius)
+    val focusBorderColor = if (scheme.profile.isGlass) scheme.focusRingColor else scheme.itemFocusedBorder
 
     Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = cardShape,
-        colors = SurfaceDefaults.colors(
+        onClick = {},
+        modifier = Modifier
+            .fillMaxWidth()
+            .focusProperties {
+                left = activeSidebarFocusRequester
+            },
+        shape = ClickableSurfaceDefaults.shape(shape = cardShape),
+        colors = ClickableSurfaceDefaults.colors(
             containerColor = scheme.cardSurface,
             contentColor = scheme.onSurface,
+            focusedContainerColor = scheme.cardSurface,
+            focusedContentColor = scheme.onSurface,
+            pressedContainerColor = scheme.cardSurface,
+            pressedContentColor = scheme.onSurface,
         ),
-        border = Border(
-            border = BorderStroke(1.dp, scheme.sheetBorder),
-            shape = cardShape,
+        border = ClickableSurfaceDefaults.border(
+            border = Border(
+                border = BorderStroke(1.dp, scheme.sheetBorder),
+                shape = cardShape,
+            ),
+            focusedBorder = Border(
+                border = BorderStroke(scheme.focusBorderWidth, focusBorderColor),
+                shape = cardShape,
+            ),
+            pressedBorder = Border(
+                border = BorderStroke(scheme.focusBorderWidth, focusBorderColor),
+                shape = cardShape,
+            ),
         ),
+        scale = TvFocusDefaults.cardScale(isListRow = true),
+        glow = TvFocusDefaults.cardGlow(),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(horizontal = 16.dp, vertical = 9.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -422,7 +523,7 @@ private fun TelemetryHistoryChartCard(
             Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(82.dp),
+                    .height(64.dp),
             ) {
                 val w = size.width
                 val h = size.height
@@ -546,22 +647,49 @@ private fun ProcessSummaryRow(
     summary: PackageProcessSummary,
     friendlyName: String,
     isInCleanYourTv: Boolean,
+    activeSidebarFocusRequester: FocusRequester,
 ) {
     val scheme = LocalPureGVisualScheme.current
     val shape = RoundedCornerShape(scheme.controlRadius)
+    val focusBorderColor = if (scheme.profile.isGlass) scheme.focusRingColor else scheme.itemFocusedBorder
+    var isFocused by remember { mutableStateOf(false) }
 
     Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = shape,
-        colors = SurfaceDefaults.colors(
+        onClick = {},
+        modifier = Modifier
+            .fillMaxWidth()
+            .onFocusChanged { isFocused = it.isFocused }
+            .focusProperties {
+                left = activeSidebarFocusRequester
+            },
+        shape = ClickableSurfaceDefaults.shape(shape = shape),
+        colors = TvFocusDefaults.cardColors(
             containerColor = scheme.cardSurface,
             contentColor = scheme.onSurface,
         ),
-        border = Border(
-            border = BorderStroke(1.dp, scheme.dividerSubtle),
-            shape = shape,
+        border = ClickableSurfaceDefaults.border(
+            border = Border(
+                border = BorderStroke(1.dp, scheme.dividerSubtle),
+                shape = shape,
+            ),
+            focusedBorder = Border(
+                border = BorderStroke(scheme.focusBorderWidth, focusBorderColor),
+                shape = shape,
+            ),
+            pressedBorder = Border(
+                border = BorderStroke(scheme.focusBorderWidth, focusBorderColor),
+                shape = shape,
+            ),
         ),
+        scale = TvFocusDefaults.cardScale(isListRow = true),
+        glow = TvFocusDefaults.cardGlow(),
     ) {
+        val titleColor = if (isFocused) scheme.itemFocusedText else scheme.onSurface
+        val subtitleColor = if (isFocused) scheme.focusSubtext else scheme.onSurfaceVariant
+        val rssColor = if (isFocused) scheme.itemFocusedText else scheme.primary
+        val badgeBg = if (isFocused) scheme.itemFocusedText.copy(alpha = 0.16f) else scheme.primaryContainer
+        val badgeFg = if (isFocused) scheme.itemFocusedText else scheme.onPrimaryContainer
+
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -581,7 +709,7 @@ private fun ProcessSummaryRow(
                         text = friendlyName,
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,
-                        color = scheme.onSurface,
+                        color = titleColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
@@ -589,15 +717,15 @@ private fun ProcessSummaryRow(
                     if (isInCleanYourTv) {
                         PureGStatusPill(
                             text = stringResource(R.string.companion_monitor_cleanyourtv_badge),
-                            containerColor = scheme.primaryContainer,
-                            contentColor = scheme.onPrimaryContainer,
+                            containerColor = badgeBg,
+                            contentColor = badgeFg,
                         )
                     }
                 }
                 Text(
                     text = summary.packageName,
                     style = MaterialTheme.typography.labelSmall,
-                    color = scheme.onSurfaceVariant,
+                    color = subtitleColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -606,7 +734,7 @@ private fun ProcessSummaryRow(
                 text = formatMb(summary.totalRssMb),
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Bold,
-                color = scheme.primary,
+                color = rssColor,
                 maxLines = 1,
             )
         }

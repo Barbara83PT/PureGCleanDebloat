@@ -142,7 +142,7 @@ data class TvPureGVisualScheme(
     val sheetBorder: Color
         get() = when {
             profile.isGlass && !isDay -> Color(0x24FFFFFF)
-            profile.isGlass -> Color(0xB8FFFFFF)
+            profile.isGlass -> Color(0xFFC4CCD8)
             profile.isNothing -> outline
             else -> outlineVariant
         }
@@ -151,6 +151,7 @@ data class TvPureGVisualScheme(
         get() = when {
             profile.isNothing && isDay -> Color(0xFFE4E4EA)
             profile.isNothing -> Color(0xFF1F1F25)
+            profile.isGlass && isDay -> Color(0xFFCBD4E1)
             else -> onSurface.copy(alpha = 0.12f)
         }
 

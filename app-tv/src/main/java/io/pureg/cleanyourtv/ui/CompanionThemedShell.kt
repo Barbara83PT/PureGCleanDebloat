@@ -34,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
@@ -57,10 +58,14 @@ import androidx.tv.material3.Text
 import io.pureg.cleanyourtv.BuildConfig
 import io.pureg.cleanyourtv.R
 import io.pureg.cleanyourtv.adb.AdbConnectionStatus
+import io.pureg.cleanyourtv.ui.components.FocusSelectionDebouncer
+import io.pureg.cleanyourtv.ui.components.autoSelectOnFocus
+import io.pureg.cleanyourtv.ui.components.rememberFocusSelectionDebouncer
 import io.pureg.cleanyourtv.ui.theme.LocalPureGVisualScheme
 import io.pureg.cleanyourtv.ui.theme.LocalUltraLightMode
 import io.pureg.cleanyourtv.ui.theme.TvFocusDefaults
 import io.pureg.cleanyourtv.ui.theme.TvPureGProfile
+import io.pureg.cleanyourtv.ui.theme.TvPureGVisualScheme
 import io.pureg.cleanyourtv.ui.themes.glass.tvGlassSurface
 import io.pureg.cleanyourtv.ui.themes.nothing.nothingDotMatrixBackground
 
@@ -128,6 +133,19 @@ internal val CompanionNavItems = listOf(
     ),
 )
 
+internal object CompanionNothingChrome {
+    const val MODE_NIGHT_PT: String = "MODO NOITE · GRAFITE TÉCNICA"
+    const val MODE_DAY_PT: String = "MODO DIA · PAPEL TÉCNICO"
+    const val FOOTER_NAV_PT: String = "D-PAD Navegar · OK Selecionar"
+    const val FOOTER_BACK_PT: String = "BACK Voltar"
+
+    fun modeLabelRes(isDay: Boolean): Int =
+        if (isDay) R.string.companion_nothing_mode_day else R.string.companion_nothing_mode_night
+
+    fun resolveLauncherStatusDotColor(scheme: TvPureGVisualScheme): Color =
+        if (scheme.profile.isNothing) scheme.success else scheme.primary
+}
+
 /**
  * Shell principal do **PureG Clean Debloat** alinhado aos 3 temas oficiais da **PureG Launcher**:
  * - [TvPureGProfile.MATERIAL]: Split-View tonal Android TV clássico (`288.dp` rail / `24.dp` gap);
@@ -140,17 +158,21 @@ internal fun CompanionThemedShell(
     activeTabKey: String,
     onSelectTabKey: (String) -> Unit,
     onClose: () -> Unit,
-    firstFocusRequester: FocusRequester,
+    sidebarFocusRequesters: Map<String, FocusRequester>,
+    activeContentFocusRequester: FocusRequester,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val scheme = LocalPureGVisualScheme.current
+    val navDebouncer = rememberFocusSelectionDebouncer()
     when (scheme.profile) {
         TvPureGProfile.GLASS -> GlassCompanionShell(
             state = state,
             activeTabKey = activeTabKey,
             onSelectTabKey = onSelectTabKey,
             onClose = onClose,
-            firstFocusRequester = firstFocusRequester,
+            sidebarFocusRequesters = sidebarFocusRequesters,
+            activeContentFocusRequester = activeContentFocusRequester,
+            navDebouncer = navDebouncer,
             content = content,
         )
         TvPureGProfile.NOTHING -> NothingCompanionShell(
@@ -158,7 +180,9 @@ internal fun CompanionThemedShell(
             activeTabKey = activeTabKey,
             onSelectTabKey = onSelectTabKey,
             onClose = onClose,
-            firstFocusRequester = firstFocusRequester,
+            sidebarFocusRequesters = sidebarFocusRequesters,
+            activeContentFocusRequester = activeContentFocusRequester,
+            navDebouncer = navDebouncer,
             content = content,
         )
         TvPureGProfile.MATERIAL -> MaterialCompanionShell(
@@ -166,7 +190,9 @@ internal fun CompanionThemedShell(
             activeTabKey = activeTabKey,
             onSelectTabKey = onSelectTabKey,
             onClose = onClose,
-            firstFocusRequester = firstFocusRequester,
+            sidebarFocusRequesters = sidebarFocusRequesters,
+            activeContentFocusRequester = activeContentFocusRequester,
+            navDebouncer = navDebouncer,
             content = content,
         )
     }
@@ -178,7 +204,9 @@ private fun MaterialCompanionShell(
     activeTabKey: String,
     onSelectTabKey: (String) -> Unit,
     onClose: () -> Unit,
-    firstFocusRequester: FocusRequester,
+    sidebarFocusRequesters: Map<String, FocusRequester>,
+    activeContentFocusRequester: FocusRequester,
+    navDebouncer: FocusSelectionDebouncer,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val scheme = LocalPureGVisualScheme.current
@@ -230,23 +258,33 @@ private fun MaterialCompanionShell(
                         .height(1.dp)
                         .background(scheme.dividerSubtle),
                 )
-                CompanionNavItems.forEachIndexed { index, item ->
+                CompanionNavItems.forEach { item ->
                     val selected = item.key == activeTabKey
+                    val itemRequester = sidebarFocusRequesters[item.key]
                     MaterialSidebarNavRow(
+                        navKey = item.key,
                         label = stringResource(item.labelRes),
                         iconRes = item.iconRes,
                         iconVector = item.iconVector,
                         selected = selected,
-                        onClick = { onSelectTabKey(item.key) },
-                        modifier = if (index == 0) {
-                            Modifier.focusRequester(firstFocusRequester)
+                        navDebouncer = navDebouncer,
+                        onSelect = { onSelectTabKey(item.key) },
+                        activeContentFocusRequester = if (selected) activeContentFocusRequester else null,
+                        modifier = if (itemRequester != null) {
+                            Modifier.focusRequester(itemRequester)
                         } else {
                             Modifier
                         },
                     )
                 }
                 Spacer(modifier = Modifier.weight(1f))
-                SidebarStatusFooter(state = state, isNothing = false, isGlass = false, onClose = onClose)
+                SidebarStatusFooter(
+                    state = state,
+                    isNothing = false,
+                    isGlass = false,
+                    navDebouncer = navDebouncer,
+                    onClose = onClose,
+                )
             }
 
             // Painel tonal direito com cabeçalho + divisor 1.dp + área de conteúdo
@@ -306,7 +344,9 @@ private fun GlassCompanionShell(
     activeTabKey: String,
     onSelectTabKey: (String) -> Unit,
     onClose: () -> Unit,
-    firstFocusRequester: FocusRequester,
+    sidebarFocusRequesters: Map<String, FocusRequester>,
+    activeContentFocusRequester: FocusRequester,
+    navDebouncer: FocusSelectionDebouncer,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val scheme = LocalPureGVisualScheme.current
@@ -372,25 +412,35 @@ private fun GlassCompanionShell(
                         .fillMaxWidth()
                         .padding(vertical = 4.dp)
                         .height(1.dp)
-                        .background(scheme.sheetBorder),
+                        .background(scheme.dividerSubtle),
                 )
-                CompanionNavItems.forEachIndexed { index, item ->
+                CompanionNavItems.forEach { item ->
                     val selected = item.key == activeTabKey
+                    val itemRequester = sidebarFocusRequesters[item.key]
                     GlassSidebarNavPill(
+                        navKey = item.key,
                         label = stringResource(item.labelRes),
                         iconRes = item.iconRes,
                         iconVector = item.iconVector,
                         selected = selected,
-                        onClick = { onSelectTabKey(item.key) },
-                        modifier = if (index == 0) {
-                            Modifier.focusRequester(firstFocusRequester)
+                        navDebouncer = navDebouncer,
+                        onSelect = { onSelectTabKey(item.key) },
+                        activeContentFocusRequester = if (selected) activeContentFocusRequester else null,
+                        modifier = if (itemRequester != null) {
+                            Modifier.focusRequester(itemRequester)
                         } else {
                             Modifier
                         },
                     )
                 }
                 Spacer(modifier = Modifier.weight(1f))
-                SidebarStatusFooter(state = state, isNothing = false, isGlass = true, onClose = onClose)
+                SidebarStatusFooter(
+                    state = state,
+                    isNothing = false,
+                    isGlass = true,
+                    navDebouncer = navDebouncer,
+                    onClose = onClose,
+                )
             }
 
             // Painel direito em vidro cristalino (padrão GlassSettingsScreen)
@@ -427,7 +477,7 @@ private fun GlassCompanionShell(
                         .fillMaxWidth()
                         .padding(horizontal = if (isCompactWidth) 16.dp else 24.dp)
                         .height(1.dp)
-                        .background(scheme.sheetBorder),
+                        .background(scheme.dividerSubtle),
                 )
                 Column(
                     modifier = Modifier
@@ -451,7 +501,9 @@ private fun NothingCompanionShell(
     activeTabKey: String,
     onSelectTabKey: (String) -> Unit,
     onClose: () -> Unit,
-    firstFocusRequester: FocusRequester,
+    sidebarFocusRequesters: Map<String, FocusRequester>,
+    activeContentFocusRequester: FocusRequester,
+    navDebouncer: FocusSelectionDebouncer,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val scheme = LocalPureGVisualScheme.current
@@ -527,7 +579,7 @@ private fun NothingCompanionShell(
                     )
                 }
                 Text(
-                    text = if (scheme.isDay) "DAY // MODULAR" else "NIGHT // MODULAR",
+                    text = stringResource(CompanionNothingChrome.modeLabelRes(scheme.isDay)),
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontFamily = scheme.labelFont,
                         fontSize = 10.sp,
@@ -543,7 +595,7 @@ private fun NothingCompanionShell(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 10.dp)
+                    .padding(vertical = 8.dp)
                     .height(1.dp)
                     .background(scheme.dividerSubtle),
             )
@@ -559,26 +611,36 @@ private fun NothingCompanionShell(
                     modifier = Modifier
                         .width(railWidth)
                         .fillMaxHeight()
-                        .padding(horizontal = 8.dp, vertical = if (isCompactHeight) 8.dp else 14.dp),
+                        .padding(horizontal = 8.dp, vertical = if (isCompactHeight) 6.dp else 10.dp),
                     verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 4.dp else 5.dp),
                 ) {
-                    CompanionNavItems.forEachIndexed { index, item ->
+                    CompanionNavItems.forEach { item ->
                         val selected = item.key == activeTabKey
+                        val itemRequester = sidebarFocusRequesters[item.key]
                         NothingNavRow(
+                            navKey = item.key,
                             indexLabel = item.indexLabel,
                             label = stringResource(item.labelRes).uppercase(),
                             selected = selected,
                             accentRed = nothingRed,
-                            onClick = { onSelectTabKey(item.key) },
-                            modifier = if (index == 0) {
-                                Modifier.focusRequester(firstFocusRequester)
+                            navDebouncer = navDebouncer,
+                            onSelect = { onSelectTabKey(item.key) },
+                            activeContentFocusRequester = if (selected) activeContentFocusRequester else null,
+                            modifier = if (itemRequester != null) {
+                                Modifier.focusRequester(itemRequester)
                             } else {
                                 Modifier
                             },
                         )
                     }
                     Spacer(modifier = Modifier.weight(1f))
-                    SidebarStatusFooter(state = state, isNothing = true, isGlass = false, onClose = onClose)
+                    SidebarStatusFooter(
+                        state = state,
+                        isNothing = true,
+                        isGlass = false,
+                        navDebouncer = navDebouncer,
+                        onClose = onClose,
+                    )
                 }
 
                 Box(
@@ -592,8 +654,8 @@ private fun NothingCompanionShell(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
-                        .padding(horizontal = 8.dp, vertical = if (isCompactHeight) 10.dp else 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                        .padding(horizontal = 8.dp, vertical = if (isCompactHeight) 6.dp else 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                     content = content,
                 )
             }
@@ -602,7 +664,7 @@ private fun NothingCompanionShell(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 10.dp)
+                    .padding(top = 8.dp)
                     .height(1.dp)
                     .background(scheme.dividerSubtle),
             )
@@ -613,7 +675,7 @@ private fun NothingCompanionShell(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "D-PAD",
+                    text = stringResource(R.string.companion_nothing_footer_nav),
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontFamily = scheme.labelFont,
                         fontSize = 10.sp,
@@ -624,7 +686,7 @@ private fun NothingCompanionShell(
                 )
                 Spacer(modifier = Modifier.weight(1f))
                 Text(
-                    text = "BACK",
+                    text = stringResource(R.string.companion_nothing_footer_back),
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontFamily = scheme.labelFont,
                         fontSize = 10.sp,
@@ -695,11 +757,14 @@ private fun SidebarBrandHeader(
 
 @Composable
 private fun MaterialSidebarNavRow(
+    navKey: String,
     label: String,
     @DrawableRes iconRes: Int?,
     iconVector: ImageVector?,
     selected: Boolean,
-    onClick: () -> Unit,
+    navDebouncer: FocusSelectionDebouncer,
+    onSelect: () -> Unit,
+    activeContentFocusRequester: FocusRequester?,
     modifier: Modifier = Modifier,
 ) {
     val scheme = LocalPureGVisualScheme.current
@@ -720,11 +785,22 @@ private fun MaterialSidebarNavRow(
 
     Surface(
         selected = selected,
-        onClick = onClick,
+        onClick = { navDebouncer.confirmNow(onSelect) },
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = CompanionShellMetrics.MATERIAL_NAV_MIN_HEIGHT)
-            .onFocusChanged { isFocused = it.isFocused },
+            .autoSelectOnFocus(
+                debouncer = navDebouncer,
+                key = navKey,
+                isSelected = selected,
+                onFocusStateChange = { isFocused = it },
+                onSelect = onSelect,
+            )
+            .focusProperties {
+                if (activeContentFocusRequester != null) {
+                    right = activeContentFocusRequester
+                }
+            },
         shape = SelectableSurfaceDefaults.shape(shape = rowShape),
         colors = SelectableSurfaceDefaults.colors(
             containerColor = Color.Transparent,
@@ -797,11 +873,14 @@ private fun MaterialSidebarNavRow(
 
 @Composable
 private fun GlassSidebarNavPill(
+    navKey: String,
     label: String,
     @DrawableRes iconRes: Int?,
     iconVector: ImageVector?,
     selected: Boolean,
-    onClick: () -> Unit,
+    navDebouncer: FocusSelectionDebouncer,
+    onSelect: () -> Unit,
+    activeContentFocusRequester: FocusRequester?,
     modifier: Modifier = Modifier,
 ) {
     val scheme = LocalPureGVisualScheme.current
@@ -817,10 +896,21 @@ private fun GlassSidebarNavPill(
 
     Surface(
         selected = selected,
-        onClick = onClick,
+        onClick = { navDebouncer.confirmNow(onSelect) },
         modifier = modifier
             .fillMaxWidth()
-            .onFocusChanged { isFocused = it.isFocused },
+            .autoSelectOnFocus(
+                debouncer = navDebouncer,
+                key = navKey,
+                isSelected = selected,
+                onFocusStateChange = { isFocused = it },
+                onSelect = onSelect,
+            )
+            .focusProperties {
+                if (activeContentFocusRequester != null) {
+                    right = activeContentFocusRequester
+                }
+            },
         shape = SelectableSurfaceDefaults.shape(shape = pillShape),
         colors = SelectableSurfaceDefaults.colors(
             containerColor = Color.Transparent,
@@ -896,11 +986,14 @@ private fun GlassSidebarNavPill(
 
 @Composable
 private fun NothingNavRow(
+    navKey: String,
     indexLabel: String,
     label: String,
     selected: Boolean,
     accentRed: Color,
-    onClick: () -> Unit,
+    navDebouncer: FocusSelectionDebouncer,
+    onSelect: () -> Unit,
+    activeContentFocusRequester: FocusRequester?,
     modifier: Modifier = Modifier,
 ) {
     val scheme = LocalPureGVisualScheme.current
@@ -910,11 +1003,22 @@ private fun NothingNavRow(
 
     Surface(
         selected = selected,
-        onClick = onClick,
+        onClick = { navDebouncer.confirmNow(onSelect) },
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = CompanionShellMetrics.NOTHING_NAV_MIN_HEIGHT)
-            .onFocusChanged { isFocused = it.isFocused },
+            .autoSelectOnFocus(
+                debouncer = navDebouncer,
+                key = navKey,
+                isSelected = selected,
+                onFocusStateChange = { isFocused = it },
+                onSelect = onSelect,
+            )
+            .focusProperties {
+                if (activeContentFocusRequester != null) {
+                    right = activeContentFocusRequester
+                }
+            },
         shape = SelectableSurfaceDefaults.shape(shape = itemShape),
         colors = SelectableSurfaceDefaults.colors(
             containerColor = scheme.surfaceContainer.copy(alpha = if (scheme.isDay) 1f else 0.55f),
@@ -1001,6 +1105,17 @@ private fun NothingNavRow(
                         .size(6.dp)
                         .background(accentRed, CircleShape),
                 )
+            } else {
+                Text(
+                    text = ">",
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontFamily = scheme.labelFont,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                    ),
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
             }
         }
     }
@@ -1011,6 +1126,7 @@ private fun SidebarStatusFooter(
     state: CleanYourTvUiState,
     isNothing: Boolean,
     isGlass: Boolean,
+    navDebouncer: FocusSelectionDebouncer,
     onClose: () -> Unit,
 ) {
     val scheme = LocalPureGVisualScheme.current
@@ -1036,7 +1152,7 @@ private fun SidebarStatusFooter(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(1.dp)
-                .background(if (isGlass) scheme.sheetBorder else scheme.dividerSubtle),
+                .background(scheme.dividerSubtle),
         )
         Row(
             modifier = Modifier
@@ -1071,7 +1187,10 @@ private fun SidebarStatusFooter(
                 Box(
                     modifier = Modifier
                         .size(8.dp)
-                        .background(scheme.primary, CircleShape),
+                        .background(
+                            CompanionNothingChrome.resolveLauncherStatusDotColor(scheme),
+                            CircleShape,
+                        ),
                 )
                 Text(
                     text = stringResource(R.string.companion_launcher_short_ok),
@@ -1089,7 +1208,12 @@ private fun SidebarStatusFooter(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = if (isNothing) 44.dp else 48.dp)
-                .onFocusChanged { closeFocused = it.isFocused },
+                .onFocusChanged { focusState ->
+                    closeFocused = focusState.isFocused
+                    if (focusState.isFocused) {
+                        navDebouncer.cancel()
+                    }
+                },
             shape = ClickableSurfaceDefaults.shape(shape = closeShape),
             colors = ClickableSurfaceDefaults.colors(
                 containerColor = if (scheme.profile.isMaterial || isGlass) {

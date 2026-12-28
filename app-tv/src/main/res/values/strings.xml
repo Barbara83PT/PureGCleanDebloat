@@ -36,6 +36,22 @@
     <string name="companion_clean_category_count">%1$d of %2$d</string>
     <string name="companion_clean_action_disable">Disable %1$d apps</string>
     <string name="companion_clean_action_enable">Re-enable %1$d apps</string>
+    <plurals name="companion_clean_action_disable_plural">
+        <item quantity="one">Disable %d app</item>
+        <item quantity="other">Disable %d apps</item>
+    </plurals>
+    <plurals name="companion_clean_action_enable_plural">
+        <item quantity="one">Re-enable %d app</item>
+        <item quantity="other">Re-enable %d apps</item>
+    </plurals>
+    <plurals name="companion_clean_footer_summary_disable">
+        <item quantity="one">%d app selected · reversible anytime</item>
+        <item quantity="other">%d apps selected · reversible anytime</item>
+    </plurals>
+    <plurals name="companion_clean_footer_summary_enable">
+        <item quantity="one">%d app ready to re-enable</item>
+        <item quantity="other">%d apps ready to re-enable</item>
+    </plurals>
     <string name="companion_clean_action_none_selected">Select apps above to continue</string>
     <string name="companion_clean_empty_active">All eligible apps are already disabled.</string>
     <string name="companion_clean_empty_streaming">No active streaming apps found.</string>
@@ -60,13 +76,18 @@
     <string name="companion_updater_status_verifying">Verifying SHA-256 integrity…</string>
     <string name="companion_updater_cancel">Cancel</string>
     <string name="companion_updater_release_notes_title">What\'s new</string>
-    <string name="companion_updater_installed_vs_latest">Installed v%1$s · Public release (%2$s)</string>
+    <string name="companion_updater_installed_vs_latest">v%1$s · GitHub (%2$s)</string>
     <string name="companion_launcher_connected">PureG Launcher verified (%1$s)</string>
     <string name="companion_launcher_missing">PureG Launcher not installed</string>
     <string name="companion_open_launcher">Open PureG Launcher</string>
     <string name="companion_home_section_title">Default Home &amp; Recovery Guard</string>
     <string name="companion_home_section_desc">Pin PureG Launcher as default Home via ADB, repair Google TV recovery conflicts, or safely restore the stock launcher.</string>
     <string name="companion_pin_pureg_home">Pin PureG Launcher as Home</string>
+    <string name="companion_pin_pureg_home_adb_ready">Local ADB ready — press OK to pin PureG Launcher as default Home</string>
+    <string name="companion_nothing_mode_night">MODO NOITE · GRAFITE TÉCNICA</string>
+    <string name="companion_nothing_mode_day">MODO DIA · PAPEL TÉCNICO</string>
+    <string name="companion_nothing_footer_nav">D-PAD Navegar · OK Selecionar</string>
+    <string name="companion_nothing_footer_back">BACK Voltar</string>
     <string name="companion_repair_recovery">Repair Google TV Recovery Conflict</string>
     <string name="companion_repair_done">Recovery conflict repaired via ADB.</string>
     <string name="companion_repair_not_needed">No Google TV recovery conflict detected.</string>

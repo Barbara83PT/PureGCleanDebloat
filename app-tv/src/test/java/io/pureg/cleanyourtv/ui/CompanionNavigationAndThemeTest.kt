@@ -3,11 +3,14 @@ package io.pureg.cleanyourtv.ui
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
+import io.pureg.cleanyourtv.R
+import io.pureg.cleanyourtv.adb.AdbConnectionStatus
 import io.pureg.cleanyourtv.bridge.CleanYourTvBridgeContract
 import io.pureg.cleanyourtv.cleanyourtv.CleanCategoryCatalog
 import io.pureg.cleanyourtv.cleanyourtv.CleanPresetMode
 import io.pureg.cleanyourtv.cleanyourtv.ManagedPackageItem
 import io.pureg.cleanyourtv.cleanyourtv.PackageRoleCategory
+import io.pureg.cleanyourtv.core.R as CoreR
 import io.pureg.cleanyourtv.ui.theme.TvPureGProfile
 import io.pureg.cleanyourtv.ui.theme.resolveTvVisualScheme
 import io.pureg.cleanyourtv.updater.GitHubReleaseAsset
@@ -16,6 +19,7 @@ import io.pureg.cleanyourtv.updater.GitHubUpdaterUiState
 import io.pureg.cleanyourtv.updater.UpdatePhase
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.max
@@ -275,6 +279,88 @@ class CompanionNavigationAndThemeTest {
                 selectedPackages = setOf("org.vendor.unlisted.tool"),
             ),
         )
+    }
+
+    @Test
+    fun `pluralizacao de rodape distingue corretamente 1 app de varias apps`() {
+        assertEquals("Desativar 1 app", CompanionUiHelpers.formatCleanActionLabelPt(1, isDisabledView = false))
+        assertEquals("Desativar 7 apps", CompanionUiHelpers.formatCleanActionLabelPt(7, isDisabledView = false))
+        assertEquals("Reativar 1 app", CompanionUiHelpers.formatCleanActionLabelPt(1, isDisabledView = true))
+        assertEquals("Reativar 3 apps", CompanionUiHelpers.formatCleanActionLabelPt(3, isDisabledView = true))
+    }
+
+    @Test
+    fun `subtitulo do cartao Fixar PureG Launcher reflete estado real do ADB`() {
+        assertEquals(
+            CoreR.string.debloat_pureg_default_home_badge,
+            CompanionUiHelpers.resolvePinHomeSubtitleRes(
+                isPureGDefaultHome = true,
+                adbStatus = AdbConnectionStatus.CONNECTED,
+            ),
+        )
+        assertEquals(
+            R.string.companion_pin_pureg_home_adb_ready,
+            CompanionUiHelpers.resolvePinHomeSubtitleRes(
+                isPureGDefaultHome = false,
+                adbStatus = AdbConnectionStatus.CONNECTED,
+            ),
+        )
+        assertEquals(
+            CoreR.string.home_button_adb_required,
+            CompanionUiHelpers.resolvePinHomeSubtitleRes(
+                isPureGDefaultHome = false,
+                adbStatus = AdbConnectionStatus.DISCONNECTED,
+            ),
+        )
+    }
+
+    @Test
+    fun `Glass Dia garante separacao e contraste visivel em chips inativos e divisorias`() {
+        val glassDay = resolveTvVisualScheme(TvPureGProfile.GLASS, isDay = true)
+        assertNotEquals(glassDay.sheetSurface, glassDay.itemNormalBg)
+        assertTrue("Borda de chip inativo em Glass Dia deve ser visível", glassDay.itemNormalBorder.alpha > 0f)
+        assertNotEquals(glassDay.sheetSurface, glassDay.dividerSubtle)
+        assertTrue(
+            "Divisória Glass Dia deve contrastar sobre o painel branco",
+            glassDay.dividerSubtle.luminance() < glassDay.sheetSurface.luminance(),
+        )
+        val chipTextContrast = contrastRatio(glassDay.itemNormalText, glassDay.itemNormalBg)
+        assertTrue("Contraste do texto em chips inativos Glass Dia: $chipTextContrast", chipTextContrast >= 4.5f)
+    }
+
+    @Test
+    fun `contrato Nothing usa pt-PT, ponto Launcher OK sem vermelho de erro e Armazenamento distinto de CPU`() {
+        assertEquals(R.string.companion_nothing_mode_night, CompanionNothingChrome.modeLabelRes(isDay = false))
+        assertEquals(R.string.companion_nothing_mode_day, CompanionNothingChrome.modeLabelRes(isDay = true))
+        assertEquals("MODO NOITE · GRAFITE TÉCNICA", CompanionNothingChrome.MODE_NIGHT_PT)
+        assertEquals("MODO DIA · PAPEL TÉCNICO", CompanionNothingChrome.MODE_DAY_PT)
+        assertEquals("D-PAD Navegar · OK Selecionar", CompanionNothingChrome.FOOTER_NAV_PT)
+        assertEquals("BACK Voltar", CompanionNothingChrome.FOOTER_BACK_PT)
+        assertEquals("PureGCleanDebloat", CompanionUpdatesPolicy.shortRepositoryName("Barbara83PT/PureGCleanDebloat"))
+
+        for (isDay in listOf(false, true)) {
+            val nothing = resolveTvVisualScheme(TvPureGProfile.NOTHING, isDay = isDay)
+            val dotColor = CompanionNothingChrome.resolveLauncherStatusDotColor(nothing)
+            assertEquals(nothing.success, dotColor)
+            assertNotEquals(Color(0xFFD71921), dotColor)
+        }
+
+        for (profile in TvPureGProfile.entries) {
+            for (isDay in listOf(false, true)) {
+                val scheme = resolveTvVisualScheme(profile = profile, isDay = isDay)
+                val storageAccent = resolveMonitorStorageAccentColor(scheme)
+                assertNotEquals(
+                    "Armazenamento deve ser distinto de CPU em $profile (isDay=$isDay)",
+                    scheme.primary,
+                    storageAccent,
+                )
+                assertNotEquals(
+                    "Armazenamento deve ser distinto de Memória em $profile (isDay=$isDay)",
+                    scheme.success,
+                    storageAccent,
+                )
+            }
+        }
     }
 
     private fun contrastRatio(fg: Color, bg: Color): Float {
