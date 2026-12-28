@@ -379,9 +379,21 @@ object CleanYourTvParser {
             "tv.samba.ssm" to "Samba Interactive TV",
         )
         known[packageName]?.let { return it }
-        val lastSegment = packageName.substringAfterLast('.').ifBlank { packageName }
-        return lastSegment.replace('_', ' ')
-            .replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.ROOT) else it.toString() }
+        val parts = packageName.split('.').filter { it.isNotBlank() }
+        val rawSegment = when {
+            parts.size >= 2 && parts.last().lowercase(Locale.ROOT) in setOf("api", "app", "service", "services", "tv", "android") ->
+                "${parts[parts.size - 2]} ${parts.last()}"
+            parts.isNotEmpty() -> parts.last()
+            else -> packageName
+        }
+        return rawSegment
+            .replace('_', ' ')
+            .replace('-', ' ')
+            .split(' ')
+            .filter { it.isNotBlank() }
+            .joinToString(" ") { word ->
+                word.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.ROOT) else it.toString() }
+            }
     }
 
     fun selectSafestVariant(variants: List<CleanYourTvListVariant>): CleanYourTvListVariant? {

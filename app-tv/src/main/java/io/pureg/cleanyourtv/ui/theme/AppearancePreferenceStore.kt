@@ -1,38 +1,50 @@
 package io.pureg.cleanyourtv.ui.theme
 
 import android.content.Context
-import androidx.compose.runtime.Immutable
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONObject
 import java.io.File
-
-/** Preferências de Aparência persistidas localmente (painel de Aparência do `:app-tv`). */
-@Immutable
-data class TvAppearanceState(
-    val profile: TvPureGProfile,
-    val dayNightMode: TvDayNightMode,
-    val onProfileSelected: (TvPureGProfile) -> Unit,
-    val onDayNightModeSelected: (TvDayNightMode) -> Unit,
-)
+import java.util.Locale
 
 /**
  * Persistência local de Aparência num ficheiro JSON privado
  * (`context.filesDir/appearance_prefs.json`), no padrão de ficheiros privados do projeto.
+ * O tema e o modo Dia/Noite são sincronizados exclusivamente pela PureG Launcher via ponte AIDL
+ * ou extras de arranque (com fallback seguro para Material / Automático).
  */
 object AppearancePreferenceStore {
     private const val FILE_NAME = "appearance_prefs.json"
     private const val KEY_PROFILE = "profile"
     private const val KEY_DAY_NIGHT = "dayNight"
 
+    private val _updatesFlow = MutableStateFlow<Pair<TvPureGProfile, TvDayNightMode>?>(null)
+    val updatesFlow: StateFlow<Pair<TvPureGProfile, TvDayNightMode>?> = _updatesFlow.asStateFlow()
+
+    /**
+     * Aceita tanto os nomes internos (`MATERIAL`/`GLASS`/`NOTHING`) como os valores
+     * armazenados da PureG Launcher (`GOOGLE_TV`/`LIQUID_GLASS`/`NOTHING_OS`).
+     */
+    fun parseProfile(raw: String?): TvPureGProfile? = when (raw?.trim()?.uppercase(Locale.ROOT)) {
+        "MATERIAL", "GOOGLE_TV" -> TvPureGProfile.MATERIAL
+        "GLASS", "LIQUID_GLASS" -> TvPureGProfile.GLASS
+        "NOTHING", "NOTHING_OS" -> TvPureGProfile.NOTHING
+        else -> null
+    }
+
+    fun parseDayNight(raw: String?): TvDayNightMode? = when (raw?.trim()?.uppercase(Locale.ROOT)) {
+        "AUTO", "SYSTEM" -> TvDayNightMode.AUTO
+        "DAY", "LIGHT" -> TvDayNightMode.DAY
+        "NIGHT", "DARK" -> TvDayNightMode.NIGHT
+        else -> null
+    }
+
     fun load(context: Context): Pair<TvPureGProfile, TvDayNightMode> {
-        val profile = runCatching {
-            val raw = readJson(context).optString(KEY_PROFILE)
-            if (raw.isNotEmpty()) TvPureGProfile.valueOf(raw) else null
-        }.getOrNull()
-        val dayNight = runCatching {
-            val raw = readJson(context).optString(KEY_DAY_NIGHT)
-            if (raw.isNotEmpty()) TvDayNightMode.valueOf(raw) else null
-        }.getOrNull()
-        return Pair(profile ?: TvPureGProfile.MATERIAL, dayNight ?: TvDayNightMode.AUTO)
+        val json = runCatching { readJson(context) }.getOrElse { JSONObject() }
+        val profile = parseProfile(json.optString(KEY_PROFILE)) ?: TvPureGProfile.MATERIAL
+        val dayNight = parseDayNight(json.optString(KEY_DAY_NIGHT)) ?: TvDayNightMode.AUTO
+        return Pair(profile, dayNight)
     }
 
     fun save(context: Context, profile: TvPureGProfile, dayNightMode: TvDayNightMode) {
@@ -43,6 +55,7 @@ object AppearancePreferenceStore {
             json.put(KEY_DAY_NIGHT, dayNightMode.name)
             file.writeText(json.toString())
         }
+        _updatesFlow.value = Pair(profile, dayNightMode)
     }
 
     private fun readJson(context: Context): JSONObject {

@@ -75,6 +75,7 @@ object AdbCommandWhitelist {
     enum class AppOp(val opName: String) {
         SYSTEM_ALERT_WINDOW("SYSTEM_ALERT_WINDOW"),
         REQUEST_INSTALL_PACKAGES("REQUEST_INSTALL_PACKAGES"),
+        ACCESS_RESTRICTED_SETTINGS("ACCESS_RESTRICTED_SETTINGS"),
     }
 
     enum class AppOpMode(val modeName: String) {

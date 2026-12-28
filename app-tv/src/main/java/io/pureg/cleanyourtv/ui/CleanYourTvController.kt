@@ -11,6 +11,7 @@ import io.pureg.cleanyourtv.adb.AdbCommandWhitelist
 import io.pureg.cleanyourtv.adb.AdbConnectionStatus
 import io.pureg.cleanyourtv.adb.LocalAdbEngine
 import io.pureg.cleanyourtv.adb.VerifiedPackageStates
+import io.pureg.cleanyourtv.cleanyourtv.CleanCategoryCatalog
 import io.pureg.cleanyourtv.cleanyourtv.CleanYourTvCatalog
 import io.pureg.cleanyourtv.cleanyourtv.CleanYourTvCatalogDefaults
 import io.pureg.cleanyourtv.cleanyourtv.CleanYourTvListVariant
@@ -107,6 +108,7 @@ sealed interface CleanYourTvEvent {
     data object HomeButtonPinRequiresAdb : CleanYourTvEvent
     data class HomeButtonPinFailed(val detail: String) : CleanYourTvEvent
     data object TvListingsPermissionGranted : CleanYourTvEvent
+    data object RestrictedSettingsGranted : CleanYourTvEvent
     data object RecoveryConflictRepaired : CleanYourTvEvent
     data object RecoveryConflictNotNeeded : CleanYourTvEvent
 }
@@ -1100,6 +1102,50 @@ class CleanYourTvController(context: Context) {
         }
     }
 
+    suspend fun grantRestrictedSettingsToLauncherSync(targetLauncherPackage: String? = null): Boolean {
+        val verifiedLauncher = LauncherCompanionLocator.findVerifiedLauncherPackage(
+            appContext,
+            targetLauncherPackage ?: preferredHostLauncherPackage,
+        ) ?: return false
+
+        if (adbEngine.status.value != AdbConnectionStatus.CONNECTED) {
+            val status = adbEngine.connectAndAutoGrant(approvalWaitTimeoutMs = 2_000)
+            if (status != AdbConnectionStatus.CONNECTED) return false
+        }
+        val setResult = adbEngine.executeWhitelisted(
+            AdbCommandWhitelist.AllowedAdbCommand.SetAppOpMode(
+                packageName = verifiedLauncher,
+                appOp = AdbCommandWhitelist.AppOp.ACCESS_RESTRICTED_SETTINGS,
+                mode = AdbCommandWhitelist.AppOpMode.ALLOW,
+            ),
+        )
+        if (!setResult.isSuccess) return false
+
+        val checkResult = adbEngine.executeWhitelisted(
+            AdbCommandWhitelist.AllowedAdbCommand.GetAppOpMode(
+                packageName = verifiedLauncher,
+                appOp = AdbCommandWhitelist.AppOp.ACCESS_RESTRICTED_SETTINGS,
+            ),
+        )
+        val allowedNow = checkResult.getOrNull()
+            ?.contains("allow", ignoreCase = true) == true
+        refreshSystemFlags()
+        return allowedNow || setResult.isSuccess
+    }
+
+    fun grantRestrictedSettingsToLauncher() {
+        scope.launch {
+            val granted = grantRestrictedSettingsToLauncherSync()
+            _events.tryEmit(
+                if (granted) {
+                    CleanYourTvEvent.RestrictedSettingsGranted
+                } else {
+                    CleanYourTvEvent.AdbRequired
+                },
+            )
+        }
+    }
+
     fun repairRecoveryConflictNow() {
         scope.launch {
             val repaired = repairGoogleTvRecoveryConflictSilently()
@@ -1381,8 +1427,7 @@ class CleanYourTvController(context: Context) {
                         ?: pm.getLaunchIntentForPackage(info.packageName)?.component?.className
                         ?: ""
                     result[info.packageName] = PackageLocalMeta(
-                        label = label?.takeIf { it.isNotBlank() }
-                            ?: CleanYourTvParser.friendlyFallbackLabel(info.packageName),
+                        label = CleanCategoryCatalog.resolveFriendlyName(label, info.packageName),
                         activityName = act,
                         isSystemApp = isSys,
                         isEnabled = info.enabled,
@@ -1408,8 +1453,7 @@ class CleanYourTvController(context: Context) {
                         ?: pm.getLaunchIntentForPackage(pkg)?.component?.className
                         ?: ""
                     result[pkg] = PackageLocalMeta(
-                        label = label?.takeIf { it.isNotBlank() }
-                            ?: CleanYourTvParser.friendlyFallbackLabel(pkg),
+                        label = CleanCategoryCatalog.resolveFriendlyName(label, pkg),
                         activityName = act,
                         isSystemApp = isSys,
                         isEnabled = info.enabled,

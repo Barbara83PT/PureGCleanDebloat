@@ -7,7 +7,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -48,6 +50,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Icon
+import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.SelectableSurfaceDefaults
 import androidx.tv.material3.Surface
@@ -121,6 +124,34 @@ fun PureGGlassDialogSurface(
         contentAlignment = Alignment.TopStart,
     ) {
         content()
+    }
+}
+
+@Composable
+fun PureGLinearProgressBar(
+    progress: Float,
+    modifier: Modifier = Modifier,
+    color: Color? = null,
+    trackColor: Color? = null,
+) {
+    val scheme = LocalPureGVisualScheme.current
+    val clamped = progress.coerceIn(0f, 1f)
+    val shape = RoundedCornerShape(999.dp)
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(6.dp)
+            .clip(shape)
+            .background(trackColor ?: scheme.surfaceContainer, shape),
+    ) {
+        if (clamped > 0f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(clamped)
+                    .fillMaxHeight()
+                    .background(color ?: scheme.primary, shape),
+            )
+        }
     }
 }
 
@@ -203,7 +234,22 @@ fun PureGSectionCard(
     val scheme = LocalPureGVisualScheme.current
     val accent = accentColor ?: scheme.primary
     val shape = RoundedCornerShape(scheme.cardRadius)
+    var isFocused by remember { mutableStateOf(false) }
+
     val content: @Composable () -> Unit = {
+        val primaryTextColor = if (onClick != null && isFocused) scheme.itemFocusedText else LocalContentColor.current
+        val secondaryTextColor = if (onClick != null && isFocused) {
+            scheme.focusSubtext
+        } else {
+            scheme.onSurfaceVariant
+        }
+        val effectiveIconTint = if (onClick != null && isFocused) scheme.itemFocusedText else accent
+        val effectiveIconBg = if (onClick != null && isFocused) {
+            scheme.itemFocusedText.copy(alpha = 0.14f)
+        } else {
+            accent.copy(alpha = 0.16f)
+        }
+
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -215,21 +261,21 @@ fun PureGSectionCard(
                 Box(
                     modifier = Modifier
                         .size(40.dp)
-                        .background(accent.copy(alpha = 0.16f), RoundedCornerShape(scheme.controlRadius)),
+                        .background(effectiveIconBg, RoundedCornerShape(scheme.controlRadius)),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (iconRes != null) {
                         Icon(
                             painter = painterResource(id = iconRes),
                             contentDescription = null,
-                            tint = accent,
+                            tint = effectiveIconTint,
                             modifier = Modifier.size(20.dp),
                         )
                     } else if (iconVector != null) {
                         Icon(
                             imageVector = iconVector,
                             contentDescription = null,
-                            tint = accent,
+                            tint = effectiveIconTint,
                             modifier = Modifier.size(20.dp),
                         )
                     }
@@ -242,13 +288,13 @@ fun PureGSectionCard(
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = scheme.onSurface,
+                    color = primaryTextColor,
                 )
                 if (description.isNotBlank()) {
                     Text(
                         text = description,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = scheme.onSurfaceVariant,
+                        color = secondaryTextColor,
                     )
                 }
             }
@@ -258,7 +304,9 @@ fun PureGSectionCard(
     if (onClick != null) {
         Surface(
             onClick = onClick,
-            modifier = modifier.fillMaxWidth(),
+            modifier = modifier
+                .fillMaxWidth()
+                .onFocusChanged { isFocused = it.isFocused },
             shape = ClickableSurfaceDefaults.shape(shape = shape),
             colors = TvFocusDefaults.cardColors(),
             border = TvFocusDefaults.cardBorder(shape = shape),
@@ -300,15 +348,30 @@ fun PureGActionRowCard(
     val scheme = LocalPureGVisualScheme.current
     val accent = accentColor ?: scheme.primary
     val shape = RoundedCornerShape(scheme.cardRadius)
+    var isFocused by remember { mutableStateOf(false) }
+
     Surface(
         onClick = onClick,
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .onFocusChanged { isFocused = it.isFocused },
         shape = ClickableSurfaceDefaults.shape(shape = shape),
         colors = TvFocusDefaults.cardColors(),
         border = TvFocusDefaults.cardBorder(shape = shape),
         scale = TvFocusDefaults.cardScale(isListRow = true),
         glow = TvFocusDefaults.cardGlow(),
     ) {
+        val primaryTextColor = if (isFocused) scheme.itemFocusedText else LocalContentColor.current
+        val secondaryTextColor = if (isFocused) scheme.focusSubtext else scheme.onSurfaceVariant
+        val effectiveIconTint = if (isFocused) scheme.itemFocusedText else accent
+        val effectiveIconBg = if (isFocused) {
+            scheme.itemFocusedText.copy(alpha = 0.14f)
+        } else {
+            accent.copy(alpha = 0.16f)
+        }
+        val pillBg = if (isFocused) scheme.itemFocusedText.copy(alpha = 0.14f) else scheme.surfaceContainerHigh
+        val pillFg = if (isFocused) scheme.itemFocusedText else scheme.primary
+
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -320,21 +383,21 @@ fun PureGActionRowCard(
                 Box(
                     modifier = Modifier
                         .size(40.dp)
-                        .background(accent.copy(alpha = 0.16f), RoundedCornerShape(scheme.controlRadius)),
+                        .background(effectiveIconBg, RoundedCornerShape(scheme.controlRadius)),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (iconRes != null) {
                         Icon(
                             painter = painterResource(id = iconRes),
                             contentDescription = null,
-                            tint = accent,
+                            tint = effectiveIconTint,
                             modifier = Modifier.size(20.dp),
                         )
                     } else if (iconVector != null) {
                         Icon(
                             imageVector = iconVector,
                             contentDescription = null,
-                            tint = accent,
+                            tint = effectiveIconTint,
                             modifier = Modifier.size(20.dp),
                         )
                     }
@@ -347,7 +410,7 @@ fun PureGActionRowCard(
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = scheme.onSurface,
+                    color = primaryTextColor,
                     maxLines = titleMaxLines,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -355,7 +418,7 @@ fun PureGActionRowCard(
                     Text(
                         text = subtitle,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = scheme.onSurfaceVariant,
+                        color = secondaryTextColor,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -364,8 +427,8 @@ fun PureGActionRowCard(
             if (trailingText != null) {
                 PureGStatusPill(
                     text = trailingText,
-                    containerColor = scheme.surfaceContainerHigh,
-                    contentColor = scheme.primary,
+                    containerColor = pillBg,
+                    contentColor = pillFg,
                 )
             }
         }

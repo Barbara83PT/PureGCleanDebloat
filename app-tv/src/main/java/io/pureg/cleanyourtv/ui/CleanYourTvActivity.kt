@@ -5,6 +5,7 @@ import android.content.res.Configuration
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -12,7 +13,6 @@ import io.pureg.cleanyourtv.CleanYourTvApplication
 import io.pureg.cleanyourtv.bridge.CleanYourTvBridgeContract
 import io.pureg.cleanyourtv.ui.theme.AppearancePreferenceStore
 import io.pureg.cleanyourtv.ui.theme.CleanYourTvTheme
-import io.pureg.cleanyourtv.ui.theme.TvAppearanceState
 import io.pureg.cleanyourtv.ui.theme.TvDayNightMode
 import io.pureg.cleanyourtv.ui.theme.TvPureGProfile
 import io.pureg.cleanyourtv.updater.GitHubUpdaterController
@@ -40,23 +40,19 @@ class CleanYourTvActivity : ComponentActivity() {
         applyLaunchExtras(intent)
 
         setContent {
+            LaunchedEffect(Unit) {
+                AppearancePreferenceStore.updatesFlow.collect { synced ->
+                    if (synced != null) {
+                        profileState.value = synced.first
+                        dayNightState.value = synced.second
+                    }
+                }
+            }
             val profile by profileState
             val dayNightMode by dayNightState
             val launcherThemeMode by launcherThemeModeState
             val ultraLight by ultraLightState
             val initialTab by initialTabState
-            val appearance = TvAppearanceState(
-                profile = profile,
-                dayNightMode = dayNightMode,
-                onProfileSelected = { selected ->
-                    profileState.value = selected
-                    AppearancePreferenceStore.save(this@CleanYourTvActivity, selected, dayNightState.value)
-                },
-                onDayNightModeSelected = { selected ->
-                    dayNightState.value = selected
-                    AppearancePreferenceStore.save(this@CleanYourTvActivity, profileState.value, selected)
-                },
-            )
             CleanYourTvTheme(
                 profile = profile,
                 dayNightMode = dayNightMode,
@@ -67,7 +63,6 @@ class CleanYourTvActivity : ComponentActivity() {
                     controller = controller,
                     updaterController = updaterController,
                     initialTabKey = initialTab,
-                    appearance = appearance,
                     onClose = { finish() },
                 )
             }
@@ -82,6 +77,9 @@ class CleanYourTvActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        val persisted = AppearancePreferenceStore.load(this)
+        profileState.value = persisted.first
+        dayNightState.value = persisted.second
         controller.refreshSystemFlags()
     }
 
@@ -98,8 +96,21 @@ class CleanYourTvActivity : ComponentActivity() {
         launchIntent.getStringExtra(CleanYourTvBridgeContract.EXTRA_HOST_PACKAGE)?.let { hostPkg ->
             controller.setPreferredHostLauncherPackage(hostPkg)
         }
-        launchIntent.getStringExtra(CleanYourTvBridgeContract.EXTRA_THEME_MODE)?.takeIf { it.isNotBlank() }?.let {
-            launcherThemeModeState.value = it
+        val extraProfile = AppearancePreferenceStore.parseProfile(
+            launchIntent.getStringExtra(CleanYourTvBridgeContract.EXTRA_THEME_PROFILE),
+        )
+        val extraThemeRaw = launchIntent.getStringExtra(CleanYourTvBridgeContract.EXTRA_THEME_MODE)
+            ?.takeIf { it.isNotBlank() }
+        if (extraThemeRaw != null) {
+            launcherThemeModeState.value = extraThemeRaw
+        }
+        val extraDayNight = AppearancePreferenceStore.parseDayNight(extraThemeRaw)
+        if (extraProfile != null || extraDayNight != null) {
+            val nextProfile = extraProfile ?: profileState.value
+            val nextDayNight = extraDayNight ?: dayNightState.value
+            profileState.value = nextProfile
+            dayNightState.value = nextDayNight
+            AppearancePreferenceStore.save(this, nextProfile, nextDayNight)
         }
         if (launchIntent.hasExtra(CleanYourTvBridgeContract.EXTRA_ULTRA_LIGHT)) {
             ultraLightState.value = launchIntent.getBooleanExtra(CleanYourTvBridgeContract.EXTRA_ULTRA_LIGHT, false)

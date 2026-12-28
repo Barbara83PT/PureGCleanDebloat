@@ -187,7 +187,7 @@ object TvFocusDefaults {
             pressedContainerColor = scheme.itemFocusedBg,
             pressedContentColor = scheme.itemFocusedText,
             selectedContainerColor = scheme.itemSelectedBg,
-            selectedContentColor = scheme.onSurface,
+            selectedContentColor = scheme.itemSelectedText,
             focusedSelectedContainerColor = scheme.itemFocusedBg,
             focusedSelectedContentColor = scheme.itemFocusedText,
             pressedSelectedContainerColor = scheme.itemFocusedBg,

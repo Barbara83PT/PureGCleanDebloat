@@ -133,15 +133,15 @@ class GitHubReleaseClient {
         cleanedToken: String?,
         latestResp: JsonHttpResponse,
     ): ReleaseFetchResult {
+        // Tentar lista de releases (caso haja release válida sem apontador /latest, inclusive em repo público)
+        fetchReleasesFallback(cleanedRepo, cleanedToken)?.let { return it }
+
         if (cleanedToken == null) {
             return ReleaseFetchResult.Failure(
-                UpdaterErrorKind.MISSING_TOKEN_OR_UNAUTHORIZED,
+                UpdaterErrorKind.REPO_NOT_FOUND,
                 detail = formatHttpDetail(latestResp.statusCode, latestResp.safeMessage()),
             )
         }
-
-        // Tentar lista de releases (caso haja release válida sem apontador /latest)
-        fetchReleasesFallback(cleanedRepo, cleanedToken)?.let { return it }
 
         // Verificar se o repositório privado é sequer visível para este token
         val repoProbe = runCatching {

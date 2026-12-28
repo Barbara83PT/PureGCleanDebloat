@@ -14,15 +14,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -38,19 +36,21 @@ import androidx.tv.material3.SurfaceDefaults
 import androidx.tv.material3.Text
 import io.pureg.cleanyourtv.R
 import io.pureg.cleanyourtv.core.R as CoreR
+import io.pureg.cleanyourtv.ui.components.PureGFilterChip
+import io.pureg.cleanyourtv.ui.components.PureGLinearProgressBar
+import io.pureg.cleanyourtv.ui.components.PureGStatusPill
+import io.pureg.cleanyourtv.ui.theme.LocalPureGVisualScheme
 import io.pureg.cleanyourtv.updater.GitHubUpdaterController
 import io.pureg.cleanyourtv.updater.GitHubUpdaterUiState
-import io.pureg.cleanyourtv.updater.LocalTokenBridgeServer
+import io.pureg.cleanyourtv.updater.GitHubVersionComparator
 import io.pureg.cleanyourtv.updater.UpdatePhase
 import io.pureg.cleanyourtv.updater.UpdaterErrorKind
-import io.pureg.cleanyourtv.ui.components.PureGFilterChip
-import io.pureg.cleanyourtv.ui.components.PureGStatusPill
-import io.pureg.cleanyourtv.ui.components.PureGTvTextField
-import io.pureg.cleanyourtv.ui.theme.LocalPureGVisualScheme
 
 /**
- * Diálogo TV D-Pad para configurar o token cifrado do GitHub (incluindo envio rápido via telemóvel)
- * e procurar/instalar novas versões `debloat` diretamente na box.
+ * Diálogo simplificado de atualizações OTA públicas do **PureG Clean Debloat**
+ * (`Barbara83PT/PureGCleanDebloat`), em fluxo único alinhado ao `PureG Launcher`:
+ * versão instalada vs. última release, progresso linear com verificação SHA-256
+ * e aviso de permissão apenas quando necessário.
  */
 @Composable
 fun GitHubUpdaterDialog(
@@ -59,27 +59,14 @@ fun GitHubUpdaterDialog(
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
     val state by controller.uiState.collectAsStateWithLifecycle()
-
-    var tokenInput by remember { mutableStateOf("") }
-    var showTokenPlaintext by remember { mutableStateOf(false) }
-    var repoInput by remember(state.repositorySlug) { mutableStateOf(state.repositorySlug) }
+    val scheme = LocalPureGVisualScheme.current
     val checkButtonFocusRequester = remember { FocusRequester() }
-    val saveTokenFocusRequester = remember { FocusRequester() }
-
-    val bridgeCopy = LocalTokenBridgeServer.BridgeUiCopy(
-        pageTitle = stringResource(CoreR.string.updater_bridge_page_title),
-        pageSubtitle = stringResource(CoreR.string.updater_bridge_page_subtitle),
-        pinLabel = stringResource(CoreR.string.updater_bridge_pin_label),
-        tokenLabel = stringResource(CoreR.string.updater_bridge_token_label),
-        submitLabel = stringResource(CoreR.string.updater_bridge_submit),
-        successMessage = stringResource(CoreR.string.updater_bridge_success),
-        invalidPinMessage = stringResource(CoreR.string.updater_bridge_invalid_pin),
-        emptyTokenMessage = stringResource(CoreR.string.updater_bridge_empty_token),
-        saveFailedMessageFormat = stringResource(CoreR.string.updater_bridge_save_failed),
-    )
 
     LaunchedEffect(Unit) {
         controller.refreshCapabilities()
+        if (state.phase == UpdatePhase.IDLE) {
+            controller.checkForUpdates()
+        }
         runCatching { checkButtonFocusRequester.requestFocus() }
     }
 
@@ -92,28 +79,24 @@ fun GitHubUpdaterDialog(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
-            controller.stopPhoneTokenBridge()
         }
     }
 
     Dialog(
-        onDismissRequest = {
-            controller.stopPhoneTokenBridge()
-            onDismiss()
-        },
+        onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Surface(
             modifier = Modifier.fillMaxSize(),
             colors = SurfaceDefaults.colors(
-                containerColor = LocalPureGVisualScheme.current.surface,
-                contentColor = LocalPureGVisualScheme.current.onSurface,
+                containerColor = scheme.surface,
+                contentColor = scheme.onSurface,
             ),
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 44.dp, vertical = 24.dp),
+                    .padding(horizontal = 44.dp, vertical = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Row(
@@ -126,14 +109,15 @@ fun GitHubUpdaterDialog(
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Text(
-                            text = stringResource(CoreR.string.updater_dialog_title),
+                            text = stringResource(R.string.companion_updater_title),
                             style = MaterialTheme.typography.headlineMedium,
-                            color = LocalPureGVisualScheme.current.onSurface,
+                            fontWeight = FontWeight.Bold,
+                            color = scheme.onSurface,
                         )
                         Text(
-                            text = stringResource(CoreR.string.updater_dialog_subtitle),
+                            text = stringResource(R.string.companion_updater_subtitle),
                             style = MaterialTheme.typography.bodyMedium,
-                            color = LocalPureGVisualScheme.current.onSurfaceVariant,
+                            color = scheme.onSurfaceVariant,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -145,17 +129,14 @@ fun GitHubUpdaterDialog(
                     ) {
                         PureGFilterChip(
                             label = stringResource(CoreR.string.updater_check_button),
-                            selected = state.phase == UpdatePhase.UPDATE_AVAILABLE,
+                            selected = state.phase == UpdatePhase.CHECKING,
                             onClick = controller::checkForUpdates,
                             modifier = Modifier.focusRequester(checkButtonFocusRequester),
                         )
                         PureGFilterChip(
                             label = stringResource(R.string.app_menu_close),
                             selected = false,
-                            onClick = {
-                                controller.stopPhoneTokenBridge()
-                                onDismiss()
-                            },
+                            onClick = onDismiss,
                         )
                     }
                 }
@@ -166,7 +147,7 @@ fun GitHubUpdaterDialog(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth(),
-                    contentPadding = PaddingValues(bottom = 28.dp),
+                    contentPadding = PaddingValues(bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     if (!state.canRequestPackageInstalls) {
@@ -175,11 +156,11 @@ fun GitHubUpdaterDialog(
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = MaterialTheme.shapes.medium,
                                 colors = SurfaceDefaults.colors(
-                                    containerColor = LocalPureGVisualScheme.current.surfaceContainerHigh,
-                                    contentColor = LocalPureGVisualScheme.current.onSurface,
+                                    containerColor = scheme.surfaceContainerHigh,
+                                    contentColor = scheme.onSurface,
                                 ),
                                 border = Border(
-                                    border = BorderStroke(1.dp, LocalPureGVisualScheme.current.tertiary),
+                                    border = BorderStroke(1.dp, scheme.warning),
                                     shape = MaterialTheme.shapes.medium,
                                 ),
                             ) {
@@ -197,12 +178,13 @@ fun GitHubUpdaterDialog(
                                         Text(
                                             text = stringResource(CoreR.string.updater_permission_needed_title),
                                             style = MaterialTheme.typography.titleMedium,
-                                            color = LocalPureGVisualScheme.current.tertiary,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = scheme.warning,
                                         )
                                         Text(
-                                            text = stringResource(CoreR.string.updater_permission_needed_desc),
+                                            text = stringResource(R.string.companion_updater_permission_desc),
                                             style = MaterialTheme.typography.bodyMedium,
-                                            color = LocalPureGVisualScheme.current.onSurfaceVariant,
+                                            color = scheme.onSurfaceVariant,
                                         )
                                     }
                                     PureGFilterChip(
@@ -216,33 +198,38 @@ fun GitHubUpdaterDialog(
                     }
 
                     state.latestRelease?.let { release ->
-                        val showActionCard = release.isNewerThanCurrent ||
-                            state.downloadedApkPath != null ||
-                            state.phase == UpdatePhase.UP_TO_DATE
-                        if (showActionCard) {
-                            item(key = "updater_release_action") {
-                                val accent = if (release.isNewerThanCurrent) {
-                                    LocalPureGVisualScheme.current.success
-                                } else {
-                                    LocalPureGVisualScheme.current.primary
-                                }
-                                Surface(
-                                    modifier = Modifier.fillMaxWidth(),
+                        val canDownload = GitHubVersionComparator.canOfferDownload(
+                            currentVersion = state.currentVersionName,
+                            remoteTag = release.tagName,
+                        )
+                        val isDownloading = state.phase == UpdatePhase.DOWNLOADING
+                        val isReadyToInstall = canDownload &&
+                            state.downloadedApkPath != null &&
+                            state.phase == UpdatePhase.READY_TO_INSTALL
+
+                        item(key = "updater_release_card") {
+                            val accent = if (canDownload) scheme.primary else scheme.success
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = MaterialTheme.shapes.medium,
+                                colors = SurfaceDefaults.colors(
+                                    containerColor = scheme.surfaceContainerHigh,
+                                    contentColor = scheme.onSurface,
+                                ),
+                                border = Border(
+                                    border = BorderStroke(1.dp, accent.copy(alpha = 0.6f)),
                                     shape = MaterialTheme.shapes.medium,
-                                    colors = SurfaceDefaults.colors(
-                                        containerColor = LocalPureGVisualScheme.current.surfaceContainerHigh,
-                                        contentColor = LocalPureGVisualScheme.current.onSurface,
-                                    ),
-                                    border = Border(
-                                        border = BorderStroke(1.dp, accent),
-                                        shape = MaterialTheme.shapes.medium,
-                                    ),
+                                ),
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(20.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp),
                                 ) {
                                     Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(18.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(14.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         Column(
@@ -250,7 +237,7 @@ fun GitHubUpdaterDialog(
                                             verticalArrangement = Arrangement.spacedBy(4.dp),
                                         ) {
                                             Text(
-                                                text = if (release.isNewerThanCurrent) {
+                                                text = if (canDownload) {
                                                     stringResource(
                                                         CoreR.string.updater_status_available,
                                                         release.tagName,
@@ -258,259 +245,63 @@ fun GitHubUpdaterDialog(
                                                     )
                                                 } else {
                                                     stringResource(
-                                                        CoreR.string.updater_status_up_to_date,
-                                                        release.tagName,
+                                                        R.string.companion_updater_up_to_date,
+                                                        state.currentVersionName,
                                                     )
                                                 },
                                                 style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.SemiBold,
                                                 color = accent,
+                                            )
+                                            Text(
+                                                text = stringResource(
+                                                    R.string.companion_updater_latest_release,
+                                                    release.tagName,
+                                                ) + " · " + stringResource(R.string.companion_updater_sha256_verified),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = scheme.onSurfaceVariant,
                                             )
                                             if (release.notes.isNotBlank()) {
                                                 Text(
-                                                    text = release.notes.lines().take(3).joinToString(" · "),
+                                                    text = release.notes.lines()
+                                                        .filter { it.isNotBlank() }
+                                                        .take(3)
+                                                        .joinToString(" · "),
                                                     style = MaterialTheme.typography.bodySmall,
-                                                    color = LocalPureGVisualScheme.current.onSurfaceVariant,
+                                                    color = scheme.onSurfaceVariant,
+                                                    maxLines = 3,
+                                                    overflow = TextOverflow.Ellipsis,
                                                 )
                                             }
                                         }
 
-                                        val isReadyToInstall = state.downloadedApkPath != null &&
-                                            state.phase == UpdatePhase.READY_TO_INSTALL
-                                        val isDownloading = state.phase == UpdatePhase.DOWNLOADING
-                                        val actionLabel = when {
-                                            isDownloading -> "${state.downloadProgressPercent}%"
-                                            isReadyToInstall -> stringResource(CoreR.string.updater_install_ready_button)
-                                            release.isNewerThanCurrent ->
-                                                stringResource(CoreR.string.updater_download_install_button)
-                                            else -> stringResource(CoreR.string.updater_reinstall_button)
-                                        }
-                                        PureGFilterChip(
-                                            label = actionLabel,
-                                            selected = isReadyToInstall || release.isNewerThanCurrent || isDownloading,
-                                            onClick = {
-                                                when {
-                                                    isDownloading -> Unit
-                                                    isReadyToInstall -> controller.installDownloadedApk()
-                                                    else -> controller.downloadAndInstall()
-                                                }
-                                            },
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    item(key = "updater_token_section") {
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = MaterialTheme.shapes.medium,
-                            colors = SurfaceDefaults.colors(
-                                containerColor = LocalPureGVisualScheme.current.surfaceContainerHigh,
-                                contentColor = LocalPureGVisualScheme.current.onSurface,
-                            ),
-                            border = Border(
-                                border = BorderStroke(1.dp, LocalPureGVisualScheme.current.sheetBorder),
-                                shape = MaterialTheme.shapes.medium,
-                            ),
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(18.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                Text(
-                                    text = stringResource(CoreR.string.updater_token_title),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = LocalPureGVisualScheme.current.onSurface,
-                                )
-                                Text(
-                                    text = if (state.hasSavedToken) {
-                                        stringResource(CoreR.string.updater_token_status_saved, state.maskedToken)
-                                    } else {
-                                        stringResource(CoreR.string.updater_token_status_missing)
-                                    },
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = if (state.hasSavedToken) LocalPureGVisualScheme.current.success else LocalPureGVisualScheme.current.onSurfaceVariant,
-                                )
-                                Text(
-                                    text = stringResource(CoreR.string.updater_token_help),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = LocalPureGVisualScheme.current.onSurfaceVariant,
-                                )
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    PureGTvTextField(
-                                        value = tokenInput,
-                                        onValueChange = { tokenInput = it },
-                                        placeholder = stringResource(CoreR.string.updater_token_placeholder),
-                                        isSecret = !showTokenPlaintext,
-                                        keyboardType = KeyboardType.Password,
-                                        onImeDone = {
-                                            if (tokenInput.isNotBlank()) {
-                                                controller.saveToken(tokenInput)
-                                                tokenInput = ""
+                                        if (canDownload) {
+                                            val actionLabel = when {
+                                                isDownloading -> "${state.downloadProgressPercent}%"
+                                                isReadyToInstall -> stringResource(CoreR.string.updater_install_ready_button)
+                                                else -> stringResource(CoreR.string.updater_download_install_button)
                                             }
-                                        },
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    PureGFilterChip(
-                                        label = if (showTokenPlaintext) {
-                                            stringResource(CoreR.string.updater_token_hide)
-                                        } else {
-                                            stringResource(CoreR.string.updater_token_show)
-                                        },
-                                        selected = showTokenPlaintext,
-                                        onClick = { showTokenPlaintext = !showTokenPlaintext },
-                                    )
-                                    PureGFilterChip(
-                                        label = stringResource(CoreR.string.updater_token_save),
-                                        selected = true,
-                                        onClick = {
-                                            if (tokenInput.isNotBlank()) {
-                                                controller.saveToken(tokenInput)
-                                                tokenInput = ""
-                                            }
-                                        },
-                                        modifier = Modifier.focusRequester(saveTokenFocusRequester),
-                                    )
-                                    if (state.hasSavedToken) {
-                                        PureGFilterChip(
-                                            label = stringResource(CoreR.string.updater_token_clear),
-                                            selected = false,
-                                            onClick = {
-                                                runCatching { saveTokenFocusRequester.requestFocus() }
-                                                controller.clearToken()
-                                            },
-                                        )
-                                    }
-                                }
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    val bridgeRunning = state.bridgeState.isRunning
-                                    PureGFilterChip(
-                                        label = stringResource(
-                                            if (bridgeRunning) {
-                                                CoreR.string.updater_bridge_stop
-                                            } else {
-                                                CoreR.string.updater_bridge_start
-                                            },
-                                        ),
-                                        selected = bridgeRunning,
-                                        onClick = {
-                                            if (bridgeRunning) {
-                                                controller.stopPhoneTokenBridge()
-                                            } else {
-                                                controller.startPhoneTokenBridge(bridgeCopy)
-                                            }
-                                        },
-                                    )
-
-                                    if (state.bridgeState.receivedFromPhone) {
-                                        Text(
-                                            text = stringResource(CoreR.string.updater_bridge_received),
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = LocalPureGVisualScheme.current.success,
-                                        )
-                                    }
-                                }
-
-                                if (state.bridgeState.isRunning) {
-                                    val urls = state.bridgeState.accessUrls.joinToString("\n")
-                                    Surface(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        shape = MaterialTheme.shapes.medium,
-                                        colors = SurfaceDefaults.colors(
-                                            containerColor = LocalPureGVisualScheme.current.surfaceContainerLow,
-                                            contentColor = LocalPureGVisualScheme.current.onSurface,
-                                        ),
-                                        border = Border(
-                                            border = BorderStroke(1.dp, LocalPureGVisualScheme.current.primary),
-                                            shape = MaterialTheme.shapes.medium,
-                                        ),
-                                    ) {
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(16.dp),
-                                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                                        ) {
-                                            Text(
-                                                text = stringResource(CoreR.string.updater_bridge_title),
-                                                style = MaterialTheme.typography.titleMedium,
-                                                color = LocalPureGVisualScheme.current.primary,
-                                            )
-                                            Text(
-                                                text = if (urls.isNotEmpty()) {
-                                                    stringResource(
-                                                        CoreR.string.updater_bridge_instructions,
-                                                        urls,
-                                                        state.bridgeState.pinCode,
-                                                    )
-                                                } else {
-                                                    stringResource(CoreR.string.updater_bridge_no_lan_ip)
+                                            PureGFilterChip(
+                                                label = actionLabel,
+                                                selected = true,
+                                                onClick = {
+                                                    when {
+                                                        isDownloading -> Unit
+                                                        isReadyToInstall -> controller.installDownloadedApk()
+                                                        else -> controller.downloadAndInstall()
+                                                    }
                                                 },
-                                                style = MaterialTheme.typography.bodyLarge,
-                                                color = LocalPureGVisualScheme.current.onSurface,
                                             )
                                         }
                                     }
-                                }
-                            }
-                        }
-                    }
 
-                    item(key = "updater_repo_section") {
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = MaterialTheme.shapes.medium,
-                            colors = SurfaceDefaults.colors(
-                                containerColor = LocalPureGVisualScheme.current.surfaceContainerHigh,
-                                contentColor = LocalPureGVisualScheme.current.onSurface,
-                            ),
-                            border = Border(
-                                border = BorderStroke(1.dp, LocalPureGVisualScheme.current.sheetBorder),
-                                shape = MaterialTheme.shapes.medium,
-                            ),
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(18.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                Text(
-                                    text = stringResource(CoreR.string.updater_repo_label),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = LocalPureGVisualScheme.current.onSurface,
-                                )
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    PureGTvTextField(
-                                        value = repoInput,
-                                        onValueChange = { repoInput = it },
-                                        placeholder = stringResource(CoreR.string.updater_repo_placeholder),
-                                        keyboardType = KeyboardType.Uri,
-                                        onImeDone = { controller.saveRepositorySlug(repoInput) },
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    PureGFilterChip(
-                                        label = stringResource(CoreR.string.updater_repo_save),
-                                        selected = false,
-                                        onClick = { controller.saveRepositorySlug(repoInput) },
-                                    )
+                                    if (isDownloading) {
+                                        PureGLinearProgressBar(
+                                            progress = state.downloadProgressPercent / 100f,
+                                            color = scheme.primary,
+                                            trackColor = scheme.surfaceContainer,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -523,6 +314,7 @@ fun GitHubUpdaterDialog(
 
 @Composable
 private fun UpdaterStatusBanner(state: GitHubUpdaterUiState) {
+    val scheme = LocalPureGVisualScheme.current
     val errorText = when (state.errorKind) {
         UpdaterErrorKind.MISSING_TOKEN_OR_UNAUTHORIZED -> stringResource(CoreR.string.updater_error_auth)
         UpdaterErrorKind.RATE_LIMITED -> stringResource(CoreR.string.updater_error_rate_limit)
@@ -543,8 +335,8 @@ private fun UpdaterStatusBanner(state: GitHubUpdaterUiState) {
         errorText != null -> errorText
         state.phase == UpdatePhase.CHECKING -> stringResource(CoreR.string.updater_status_checking)
         state.phase == UpdatePhase.UP_TO_DATE -> stringResource(
-            CoreR.string.updater_status_up_to_date,
-            state.latestRelease?.tagName ?: state.currentVersionName,
+            R.string.companion_updater_up_to_date,
+            state.currentVersionName,
         )
         state.phase == UpdatePhase.UPDATE_AVAILABLE -> stringResource(
             CoreR.string.updater_status_available,
@@ -563,19 +355,19 @@ private fun UpdaterStatusBanner(state: GitHubUpdaterUiState) {
     }
 
     val containerColor = when {
-        errorText != null -> LocalPureGVisualScheme.current.errorContainer
+        errorText != null -> scheme.errorContainer
         state.phase == UpdatePhase.UPDATE_AVAILABLE ||
             state.phase == UpdatePhase.READY_TO_INSTALL ||
-            state.phase == UpdatePhase.UP_TO_DATE -> LocalPureGVisualScheme.current.successContainer
-        else -> LocalPureGVisualScheme.current.surfaceContainerHigh
+            state.phase == UpdatePhase.UP_TO_DATE -> scheme.successContainer
+        else -> scheme.surfaceContainerHigh
     }
 
     val contentColor = when {
-        errorText != null -> LocalPureGVisualScheme.current.onErrorContainer
+        errorText != null -> scheme.onErrorContainer
         state.phase == UpdatePhase.UPDATE_AVAILABLE ||
             state.phase == UpdatePhase.READY_TO_INSTALL ||
-            state.phase == UpdatePhase.UP_TO_DATE -> LocalPureGVisualScheme.current.success
-        else -> LocalPureGVisualScheme.current.primary
+            state.phase == UpdatePhase.UP_TO_DATE -> scheme.onSuccessContainer
+        else -> scheme.onSurface
     }
 
     Row(
@@ -591,19 +383,20 @@ private fun UpdaterStatusBanner(state: GitHubUpdaterUiState) {
                 contentColor = contentColor,
             ),
             border = Border(
-                border = BorderStroke(1.dp, contentColor.copy(alpha = 0.45f)),
+                border = BorderStroke(1.dp, contentColor.copy(alpha = 0.35f)),
                 shape = MaterialTheme.shapes.medium,
             ),
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text(
                     text = statusText,
                     style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
                     color = contentColor,
                     maxLines = 3,
                 )
@@ -620,8 +413,8 @@ private fun UpdaterStatusBanner(state: GitHubUpdaterUiState) {
         }
         PureGStatusPill(
             text = stringResource(CoreR.string.updater_current_version_format, state.currentVersionName),
-            containerColor = LocalPureGVisualScheme.current.surfaceContainerHigh,
-            contentColor = LocalPureGVisualScheme.current.onSurface,
+            containerColor = scheme.surfaceContainerHigh,
+            contentColor = scheme.onSurface,
         )
     }
 }

@@ -16,6 +16,7 @@ import io.pureg.cleanyourtv.adb.AdbContentQueryParser
 import io.pureg.cleanyourtv.adb.LocalAdbEngine
 import io.pureg.cleanyourtv.system.LauncherCompanionLocator
 import io.pureg.cleanyourtv.ui.CleanYourTvController
+import io.pureg.cleanyourtv.ui.theme.AppearancePreferenceStore
 import io.pureg.cleanyourtv.watchnext.WatchNextMapper
 import io.pureg.cleanyourtv.watchnext.WatchNextOrigin
 import kotlinx.coroutines.runBlocking
@@ -234,6 +235,26 @@ class CleanYourTvBridgeService : Service() {
                     reactivateAll = reenableDisabledPackages,
                     targetLauncherPackage = callerPkg,
                 )
+            }
+        }
+
+        override fun syncAppearance(
+            hostLauncherPackage: String?,
+            profileName: String?,
+            dayNightMode: String?,
+        ): Boolean {
+            enforceTrustedCaller(hostLauncherPackage)
+            val current = AppearancePreferenceStore.load(applicationContext)
+            val nextProfile = AppearancePreferenceStore.parseProfile(profileName) ?: current.first
+            val nextDayNight = AppearancePreferenceStore.parseDayNight(dayNightMode) ?: current.second
+            AppearancePreferenceStore.save(applicationContext, nextProfile, nextDayNight)
+            return true
+        }
+
+        override fun grantRestrictedSettings(hostLauncherPackage: String?): Boolean {
+            val callerPkg = enforceTrustedCaller(hostLauncherPackage)
+            return runBlocking {
+                controller.grantRestrictedSettingsToLauncherSync(callerPkg)
             }
         }
     }

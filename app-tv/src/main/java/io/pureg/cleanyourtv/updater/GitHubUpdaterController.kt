@@ -62,19 +62,17 @@ class GitHubUpdaterController(context: Context) {
 
     init {
         scope.launch {
-            val initialRepo = vault.loadRepoSlug(BuildConfig.GITHUB_UPDATE_REPO)
-            val initialToken = vault.loadToken()
             val canInstall = ApkSelfInstaller.canRequestPackageInstalls(appContext)
             _uiState.update {
                 it.copy(
-                    repositorySlug = initialRepo,
-                    hasSavedToken = initialToken != null,
-                    maskedToken = GitHubTokenVault.maskToken(initialToken),
+                    repositorySlug = BuildConfig.GITHUB_UPDATE_REPO,
+                    hasSavedToken = false,
+                    maskedToken = "",
                     canRequestPackageInstalls = canInstall,
                 )
             }
             cleanupStaleCache()
-            autoCheckIfDue(initialToken)
+            autoCheckIfDue(token = null)
         }
     }
 
@@ -258,6 +256,16 @@ class GitHubUpdaterController(context: Context) {
             return
         }
         val release = _uiState.value.latestRelease ?: return
+        if (!GitHubVersionComparator.canOfferDownload(BuildConfig.VERSION_NAME, release.tagName)) {
+            _uiState.update {
+                it.copy(
+                    phase = UpdatePhase.UP_TO_DATE,
+                    errorKind = null,
+                    errorDetail = null,
+                )
+            }
+            return
+        }
         downloadJob = scope.launch {
             _uiState.update {
                 it.copy(

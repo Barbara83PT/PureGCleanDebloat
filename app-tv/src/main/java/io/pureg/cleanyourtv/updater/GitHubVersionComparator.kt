@@ -67,6 +67,14 @@ object GitHubVersionComparator {
         return compareVersions(remoteTag, currentVersion) > 0
     }
 
+    /**
+     * Garante que nunca é oferecida transferência/instalação para uma versão igual ou mais antiga
+     * (evita regressões como oferecer `v0.1.0` quando `0.1.1` já está instalada).
+     */
+    fun canOfferDownload(currentVersion: String, remoteTag: String): Boolean {
+        return isRemoteNewer(currentVersion, remoteTag)
+    }
+
     fun normalizeRepoSlug(raw: String): String {
         var cleaned = raw.trim()
             .removeSurrounding("\"")

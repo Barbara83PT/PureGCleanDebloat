@@ -28,6 +28,14 @@ class GitHubUpdaterTest {
     }
 
     @Test
+    fun `canOfferDownload bloqueia downgrade quando versao instalada e superior ou igual a release`() {
+        assertFalse(GitHubVersionComparator.canOfferDownload("0.1.1", "v0.1.0"))
+        assertFalse(GitHubVersionComparator.canOfferDownload("0.1.1", "v0.1.1"))
+        assertTrue(GitHubVersionComparator.canOfferDownload("0.1.1", "v0.1.2"))
+        assertTrue(GitHubVersionComparator.canOfferDownload("0.1.1", "v0.2.0"))
+    }
+
+    @Test
     fun `validador e normalizador de repositório tratam URLs completos e rejeitam caminhos inválidos`() {
         assertTrue(GitHubVersionComparator.isValidRepoSlug("Barbara83PT/PureGLauncher"))
         assertFalse(GitHubVersionComparator.isValidRepoSlug("https://github.com/a/b"))

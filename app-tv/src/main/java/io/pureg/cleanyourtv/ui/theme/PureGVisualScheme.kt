@@ -114,19 +114,19 @@ data class TvPureGVisualScheme(
     val warning: Color
         get() = if (isDay) Color(0xFFC2410C) else Color(0xFFF59E0B)
 
-    /** Fundo recomendado para painéis/folhas (Material/Nothing opaco 0.95; Glass vidro 46%/62%). */
+    /** Fundo recomendado para painéis/folhas (Material/Nothing opaco 0.95; Glass vidro neutro translúcido). */
     val sheetSurface: Color
         get() = when {
-            profile.isGlass && !isDay -> Color(0x75121826)
-            profile.isGlass -> Color(0x9EFFFFFF)
+            profile.isGlass && !isDay -> Color(0xA6141923)
+            profile.isGlass -> Color(0xCCFFFFFF)
             else -> surfaceContainerLow.copy(alpha = 0.95f)
         }
 
     /** Fundo secundário para sub-cartões e superfícies em repouso. */
     val cardSurface: Color
         get() = when {
-            profile.isGlass && !isDay -> Color(0x8A182030)
-            profile.isGlass -> Color(0xDBECEEF3)
+            profile.isGlass && !isDay -> Color(0x991C222E)
+            profile.isGlass -> Color(0xE0F2F4F8)
             else -> surfaceContainer
         }
 
