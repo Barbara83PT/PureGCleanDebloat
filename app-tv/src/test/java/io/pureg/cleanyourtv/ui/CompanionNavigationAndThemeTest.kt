@@ -21,6 +21,7 @@ import io.pureg.cleanyourtv.updater.UpdatePhase
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.max
@@ -379,6 +380,40 @@ class CompanionNavigationAndThemeTest {
         assertTrue(dayColors.background.luminance() > 0.5f)
         assertTrue(nightColors.background.luminance() < 0.2f)
         assertTrue(dayColors.surfaceVariant.luminance() > nightColors.surfaceVariant.luminance())
+    }
+
+    @Test
+    fun `tema Nothing nao tem grelha dot-matrix e mantem fundos solidos mate`() {
+        val schemeClass = Class.forName("io.pureg.cleanyourtv.ui.themes.nothing.NothingSchemeKt")
+        val dotMatrixMethods = schemeClass.declaredMethods.filter { it.name.contains("DotMatrix", ignoreCase = true) }
+        assertTrue(
+            "A grelha dot-matrix do tema Nothing deve estar completamente removida",
+            dotMatrixMethods.isEmpty(),
+        )
+
+        for (isDay in listOf(false, true)) {
+            val scheme = resolveTvVisualScheme(TvPureGProfile.NOTHING, isDay = isDay)
+            assertEquals("Fundo Nothing deve ser mate sólido (superfície opaca)", 1f, scheme.surface.alpha)
+            assertTrue(
+                "Fundo Nothing mate deve ter opacidade >= 0.94 (quantização 16-bit do Color)",
+                scheme.sheetSurface.alpha >= 0.94f,
+            )
+            assertEquals(1.dp, scheme.borderWidth)
+        }
+    }
+
+    @Test
+    fun `extra legado de densidade de pontos e ignorado sem erro pelo contrato e aparencia`() {
+        assertNull(io.pureg.cleanyourtv.ui.theme.AppearancePreferenceStore.parseProfile("extra_nothing_dot_density"))
+        assertNull(io.pureg.cleanyourtv.ui.theme.AppearancePreferenceStore.parseProfile("nothing_dot_density"))
+        assertEquals(
+            TvPureGProfile.NOTHING,
+            io.pureg.cleanyourtv.ui.theme.AppearancePreferenceStore.parseProfile("NOTHING_DOT"),
+        )
+        assertFalse(
+            "O contrato não deve expor chaves de densidade de pontos",
+            CleanYourTvBridgeContract::class.java.declaredFields.any { it.name.contains("DOT", ignoreCase = true) },
+        )
     }
 
     private fun contrastRatio(fg: Color, bg: Color): Float {

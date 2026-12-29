@@ -1,10 +1,6 @@
 package io.pureg.cleanyourtv.ui.themes.nothing
 
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.pureg.cleanyourtv.ui.theme.PureGTvFonts
 import io.pureg.cleanyourtv.ui.theme.TvPureGProfile
@@ -115,35 +111,4 @@ fun resolveNothingTvScheme(isDay: Boolean): TvPureGVisualScheme = if (!isDay) {
         itemFocusedText = Color(0xFFF2F2F4),
         focusSubtext = Color(0xFFF2F2F4),
     )
-}
-
-/**
- * Fundo técnico em grelha de pontos (tema Nothing Dot) sem alocações por frame
- * (`drawWithCache`): pontos de `1.1.dp` com `8.dp` de espaçamento e `6%` opacidade.
- * Desligada automaticamente no Modo Ultra-Leve.
- */
-fun Modifier.nothingDotMatrixBackground(
-    enabled: Boolean,
-    dotColor: Color,
-    spacingDp: Dp = 8.dp,
-): Modifier {
-    if (!enabled) return this
-    return this.drawWithCache {
-        val step = spacingDp.toPx().coerceAtLeast(8f)
-        val radius = 1.1.dp.toPx()
-        val cols = (size.width / step).toInt() + 1
-        val rows = (size.height / step).toInt() + 1
-        val points = ArrayList<Offset>(cols * rows)
-        for (r in 0 until rows) {
-            val y = r * step
-            for (c in 0 until cols) {
-                points += Offset(c * step, y)
-            }
-        }
-        onDrawBehind {
-            for (i in 0 until points.size) {
-                drawCircle(color = dotColor, radius = radius, center = points[i])
-            }
-        }
-    }
 }

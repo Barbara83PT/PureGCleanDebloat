@@ -67,7 +67,6 @@ import io.pureg.cleanyourtv.ui.theme.TvFocusDefaults
 import io.pureg.cleanyourtv.ui.theme.TvPureGProfile
 import io.pureg.cleanyourtv.ui.theme.TvPureGVisualScheme
 import io.pureg.cleanyourtv.ui.themes.glass.tvGlassSurface
-import io.pureg.cleanyourtv.ui.themes.nothing.nothingDotMatrixBackground
 
 /**
  * Medidas canónicas do shell alinhadas exatamente ao `PureG Launcher`
@@ -150,7 +149,7 @@ internal object CompanionNothingChrome {
  * Shell principal do **PureG Clean Debloat** alinhado aos 3 temas oficiais da **PureG Launcher**:
  * - [TvPureGProfile.MATERIAL]: Split-View tonal Android TV clássico (`288.dp` rail / `24.dp` gap);
  * - [TvPureGProfile.GLASS]: Centro de Controlo flutuante em vidro cristalino tvOS (`264.dp` rail / `14.dp` gap / `22.dp` painéis / `999.dp` pílulas);
- * - [TvPureGProfile.NOTHING]: Painel técnico modular Dot-Matrix (`272.dp` rail `01`–`04`, `12.dp` painel, `8.dp` itens, ponto `#D71921`).
+ * - [TvPureGProfile.NOTHING]: Painel técnico modular mate sólido (`272.dp` rail `01`–`04`, `12.dp` painel, `8.dp` itens, ponto `#D71921`).
  */
 @Composable
 internal fun CompanionThemedShell(
@@ -507,7 +506,6 @@ private fun NothingCompanionShell(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val scheme = LocalPureGVisualScheme.current
-    val ultraLight = LocalUltraLightMode.current
     val panelShape = RoundedCornerShape(CompanionShellMetrics.NOTHING_PANEL_RADIUS)
     val nothingRed = Color(0xFFD71921)
 
@@ -534,16 +532,6 @@ private fun NothingCompanionShell(
                 .clip(panelShape)
                 .background(scheme.sheetSurface, panelShape)
                 .border(BorderStroke(1.dp, scheme.sheetBorder), panelShape)
-                .then(
-                    if (!ultraLight) {
-                        Modifier.nothingDotMatrixBackground(
-                            enabled = true,
-                            dotColor = scheme.onSurface.copy(alpha = 0.06f),
-                        )
-                    } else {
-                        Modifier
-                    },
-                )
                 .padding(
                     horizontal = if (isCompactWidth) 12.dp else 16.dp,
                     vertical = if (isCompactHeight) 10.dp else 14.dp,

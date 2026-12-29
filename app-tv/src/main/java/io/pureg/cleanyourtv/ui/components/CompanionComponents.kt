@@ -75,7 +75,6 @@ import io.pureg.cleanyourtv.ui.theme.LocalPureGVisualScheme
 import io.pureg.cleanyourtv.ui.theme.LocalUltraLightMode
 import io.pureg.cleanyourtv.ui.theme.TvFocusDefaults
 import io.pureg.cleanyourtv.ui.themes.glass.tvGlassSurface
-import io.pureg.cleanyourtv.ui.themes.nothing.nothingDotMatrixBackground
 
 @Composable
 fun PureGTvDialog(
@@ -95,7 +94,7 @@ fun PureGTvDialog(
     }
 }
 
-/** Shell de painel de diálogo por perfil (Material sheet tonal; Glass vidro + especular; Nothing dot-matrix). */
+/** Shell de painel de diálogo por perfil (Material sheet tonal; Glass vidro + especular; Nothing mate sólido). */
 @Composable
 fun PureGGlassDialogSurface(
     modifier: Modifier = Modifier,
@@ -118,16 +117,6 @@ fun PureGGlassDialogSurface(
         scheme.profile.isNothing -> Modifier
             .clip(shape)
             .background(scheme.sheetSurface, shape)
-            .then(
-                if (!ultraLight) {
-                    Modifier.nothingDotMatrixBackground(
-                        enabled = true,
-                        dotColor = scheme.onSurface.copy(alpha = 0.06f),
-                    )
-                } else {
-                    Modifier
-                },
-            )
 
         else -> Modifier.background(scheme.sheetSurface, shape)
     }
