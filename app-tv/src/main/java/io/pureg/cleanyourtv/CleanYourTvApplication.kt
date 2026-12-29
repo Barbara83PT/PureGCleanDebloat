@@ -22,7 +22,6 @@ class CleanYourTvAppContainer(context: Context) {
     }
 
     fun shutdown() {
-        runCatching { updaterController.stopPhoneTokenBridge() }
         runCatching { controller.shutdown() }
     }
 }

@@ -1,21 +1,12 @@
 package io.pureg.cleanyourtv.updater
 
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import io.pureg.cleanyourtv.ui.CompanionUpdatesPolicy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.net.HttpURLConnection
-import java.net.Socket
-import java.net.URL
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicReference
 
 class GitHubUpdaterTest {
 
@@ -129,79 +120,39 @@ class GitHubUpdaterTest {
     }
 
     @Test
-    fun `sanitização e mascaramento de token removem prefixos, aspas e quebras de linha`() {
-        assertEquals("", GitHubTokenVault.maskToken(null))
-        assertEquals("tok_abc_1234", GitHubTokenVault.sanitizeToken("  \"Bearer tok_abc_\n1234\"  "))
-        assertEquals("tok_xyz_9999", GitHubTokenVault.sanitizeToken("token tok_xyz_9999"))
-        assertEquals("••••wxyz", GitHubTokenVault.maskToken("tok_exemplo_1234_wxyz"))
-        assertEquals("••••", GitHubTokenVault.maskToken("abcd"))
+    fun `badge SHA-256 so e marcado como ativo quando expectedSha256 esta presente e nao vazio`() {
+        fun sampleRelease(sha256: String?): GitHubReleaseInfo = GitHubReleaseInfo(
+            tagName = "v0.1.5",
+            releaseName = "Release v0.1.5",
+            publishedAt = "2026-12-28T10:00:00Z",
+            notes = "Correções",
+            apkAsset = GitHubReleaseAsset(
+                name = "PureGCleanDebloat-TV.apk",
+                apiUrl = "https://api.github.com/repos/Barbara83PT/PureGCleanDebloat/releases/assets/1",
+                sizeBytes = 8_000_000L,
+                contentType = "application/vnd.android.package-archive",
+                expectedSha256 = sha256,
+            ),
+        )
 
-        val form = LocalTokenBridgeServer.parseFormBody("pin=123456&token=tok_exemplo%2Babc")
-        assertEquals("123456", form["pin"])
-        assertEquals("tok_exemplo+abc", form["token"])
+        assertFalse(CompanionUpdatesPolicy.hasPublishedSha256(null))
+        assertFalse(CompanionUpdatesPolicy.hasPublishedSha256(sampleRelease(null)))
+        assertFalse(CompanionUpdatesPolicy.hasPublishedSha256(sampleRelease("")))
+        assertFalse(CompanionUpdatesPolicy.hasPublishedSha256(sampleRelease("   ")))
+        assertTrue(CompanionUpdatesPolicy.hasPublishedSha256(sampleRelease("a".repeat(64))))
     }
 
     @Test
-    fun `ponte Wi-Fi aceita GET, favicon e POST com PIN mesmo com socket preconnect ocioso`() {
-        val testScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        val receivedToken = AtomicReference<String?>(null)
-        val tokenLatch = CountDownLatch(1)
-        val server = LocalTokenBridgeServer(
-            scope = testScope,
-            onTokenReceived = { token ->
-                receivedToken.set(token)
-                tokenLatch.countDown()
-                LocalTokenBridgeServer.SubmitResult(accepted = true, detail = "v1.0.1")
-            },
-            onBridgeStopped = {},
-        )
+    fun `codigo morto LocalTokenBridgeServer e GitHubTokenVault foi removido`() {
+        val bridgeExists = runCatching {
+            Class.forName("io.pureg.cleanyourtv.updater.LocalTokenBridgeServer")
+        }.isSuccess
+        assertFalse("LocalTokenBridgeServer não deve existir", bridgeExists)
 
-        val copy = LocalTokenBridgeServer.BridgeUiCopy(
-            pageTitle = "PureG Test",
-            pageSubtitle = "Subtitle",
-            pinLabel = "PIN",
-            tokenLabel = "Token",
-            submitLabel = "Save",
-            successMessage = "OK",
-            invalidPinMessage = "Invalid PIN",
-            emptyTokenMessage = "Empty",
-            saveFailedMessageFormat = "Failed: %1\$s",
-        )
-
-        val info = server.start(copy)
-        assertNotNull(info)
-        val port = info!!.port
-        val idlePreconnect = Socket("127.0.0.1", port)
-
-        try {
-            val faviconConn = (URL("http://127.0.0.1:$port/favicon.ico").openConnection() as HttpURLConnection)
-            assertEquals(204, faviconConn.responseCode)
-            faviconConn.disconnect()
-
-            val getConn = (URL("http://127.0.0.1:$port/").openConnection() as HttpURLConnection)
-            assertEquals(200, getConn.responseCode)
-            val html = getConn.inputStream.bufferedReader().use { it.readText() }
-            assertTrue(html.contains("PureG Test"))
-            getConn.disconnect()
-
-            val postConn = (URL("http://127.0.0.1:$port/submit").openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                doOutput = true
-                setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
-            }
-            postConn.outputStream.use {
-                it.write("pin=${info.pinCode}&token=Bearer+tok_ponte_wifi_1234".toByteArray(Charsets.UTF_8))
-            }
-            assertEquals(200, postConn.responseCode)
-            postConn.disconnect()
-
-            assertTrue(tokenLatch.await(3, TimeUnit.SECONDS))
-            assertEquals("tok_ponte_wifi_1234", receivedToken.get())
-        } finally {
-            runCatching { idlePreconnect.close() }
-            server.stop()
-            testScope.cancel()
-        }
+        val vaultExists = runCatching {
+            Class.forName("io.pureg.cleanyourtv.updater.GitHubTokenVault")
+        }.isSuccess
+        assertFalse("GitHubTokenVault não deve existir", vaultExists)
     }
 
     @Test

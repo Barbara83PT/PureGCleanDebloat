@@ -102,6 +102,9 @@ internal object CompanionUpdatesPolicy {
         )
     }
 
+    fun hasPublishedSha256(release: GitHubReleaseInfo?): Boolean =
+        !release?.apkAsset?.expectedSha256.isNullOrBlank()
+
     fun formatVersionTag(raw: String): String {
         val trimmed = raw.trim()
         if (trimmed.isEmpty()) return ""
@@ -449,32 +452,47 @@ private fun InlineUpdaterVersionHeader(
                 )
             }
 
+            val hasSha256 = CompanionUpdatesPolicy.hasPublishedSha256(release)
+            val shaBadgeBg = if (hasSha256) scheme.successContainer else scheme.surfaceContainerHigh
+            val shaBadgeFg = if (hasSha256) scheme.onSuccessContainer else scheme.onSurfaceVariant
+            val shaBadgeLabel = stringResource(
+                if (hasSha256) {
+                    R.string.companion_updater_sha256_verified
+                } else {
+                    R.string.companion_updater_sha256_unavailable
+                },
+            )
             Row(
                 modifier = Modifier
                     .clip(pillShape)
-                    .background(scheme.successContainer, pillShape)
+                    .background(shaBadgeBg, pillShape)
+                    .then(
+                        if (!hasSha256) {
+                            Modifier.border(1.dp, scheme.outlineVariant.copy(alpha = 0.6f), pillShape)
+                        } else {
+                            Modifier
+                        },
+                    )
                     .padding(horizontal = 9.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Check,
-                    contentDescription = null,
-                    tint = scheme.onSuccessContainer,
-                    modifier = Modifier.size(13.dp),
-                )
+                if (hasSha256) {
+                    Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = null,
+                        tint = shaBadgeFg,
+                        modifier = Modifier.size(13.dp),
+                    )
+                }
                 Text(
-                    text = if (isNothing) {
-                        stringResource(R.string.companion_updater_sha256_verified).uppercase()
-                    } else {
-                        stringResource(R.string.companion_updater_sha256_verified)
-                    },
+                    text = if (isNothing) shaBadgeLabel.uppercase() else shaBadgeLabel,
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontFamily = scheme.labelFont,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 11.sp,
                     ),
-                    color = scheme.onSuccessContainer,
+                    color = shaBadgeFg,
                     maxLines = 1,
                 )
             }
@@ -565,7 +583,6 @@ private fun InlineUpdaterUnifiedActionCard(
         UpdaterErrorKind.INVALID_REPO -> stringResource(CoreR.string.updater_error_invalid_repo)
         UpdaterErrorKind.NO_COMPATIBLE_ASSET -> stringResource(CoreR.string.updater_error_no_asset)
         UpdaterErrorKind.SHA256_MISMATCH -> stringResource(CoreR.string.updater_error_sha256)
-        UpdaterErrorKind.TOKEN_SAVE_FAILED -> stringResource(CoreR.string.updater_error_token_save)
         UpdaterErrorKind.NETWORK_OR_IO -> stringResource(CoreR.string.updater_error_network)
         UpdaterErrorKind.INSTALLER_ERROR -> stringResource(CoreR.string.updater_error_installer)
         UpdaterErrorKind.UNKNOWN_SOURCES_SETTINGS_UNAVAILABLE ->

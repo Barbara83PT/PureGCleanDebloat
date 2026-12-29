@@ -40,27 +40,15 @@ enum class UpdaterErrorKind {
     INVALID_REPO,
     NO_COMPATIBLE_ASSET,
     SHA256_MISMATCH,
-    TOKEN_SAVE_FAILED,
     NETWORK_OR_IO,
     INSTALLER_ERROR,
     UNKNOWN_SOURCES_SETTINGS_UNAVAILABLE,
 }
 
 @Immutable
-data class LocalTokenBridgeState(
-    val isRunning: Boolean = false,
-    val accessUrls: List<String> = emptyList(),
-    val pinCode: String = "",
-    val receivedFromPhone: Boolean = false,
-)
-
-@Immutable
 data class GitHubUpdaterUiState(
     val currentVersionName: String,
     val repositorySlug: String,
-    val hasSavedToken: Boolean = false,
-    val maskedToken: String = "",
-    val tokenVerified: Boolean = false,
     val phase: UpdatePhase = UpdatePhase.IDLE,
     val latestRelease: GitHubReleaseInfo? = null,
     val downloadProgressPercent: Int = 0,
@@ -71,5 +59,4 @@ data class GitHubUpdaterUiState(
     val canRequestPackageInstalls: Boolean = false,
     val errorKind: UpdaterErrorKind? = null,
     val errorDetail: String? = null,
-    val bridgeState: LocalTokenBridgeState = LocalTokenBridgeState(),
 )

@@ -711,4 +711,105 @@ class AdbCommandWhitelistTest {
             }.isFailure,
         )
     }
+
+    @Test
+    fun `permite SetAppOpMode ACCESS_RESTRICTED_SETTINGS allow para PureG Launcher bloqueando outros pacotes`() {
+        val companionSelf = "io.pureg.cleandebloat"
+        for (puregPkg in listOf("io.pureg.launcher", "io.pureg.launcher.debug")) {
+            val cmd = AdbCommandWhitelist.validateAndBuildShellCommand(
+                command = AdbCommandWhitelist.AllowedAdbCommand.SetAppOpMode(
+                    packageName = puregPkg,
+                    appOp = AdbCommandWhitelist.AppOp.ACCESS_RESTRICTED_SETTINGS,
+                    mode = AdbCommandWhitelist.AppOpMode.ALLOW,
+                ),
+                allowedSelfPackage = companionSelf,
+                allowedCompanionPackages = setOf(puregPkg),
+                isTargetSystemPackage = true,
+            )
+            assertEquals("appops set $puregPkg ACCESS_RESTRICTED_SETTINGS allow", cmd)
+            assertTrue(
+                AdbCommandWhitelist.isValidRawShellCommand(
+                    rawCommand = "appops set $puregPkg ACCESS_RESTRICTED_SETTINGS allow",
+                    allowedSelfPackage = companionSelf,
+                    isTargetSystemPackage = true,
+                ),
+            )
+        }
+
+        // Continua estritamente bloqueado para outros modos ou outras AppOps sobre a PureG Launcher
+        assertTrue(
+            runCatching {
+                AdbCommandWhitelist.validateAndBuildShellCommand(
+                    command = AdbCommandWhitelist.AllowedAdbCommand.SetAppOpMode(
+                        packageName = "io.pureg.launcher",
+                        appOp = AdbCommandWhitelist.AppOp.ACCESS_RESTRICTED_SETTINGS,
+                        mode = AdbCommandWhitelist.AppOpMode.DENY,
+                    ),
+                    allowedSelfPackage = companionSelf,
+                    isTargetSystemPackage = false,
+                )
+            }.isFailure,
+        )
+        assertTrue(
+            runCatching {
+                AdbCommandWhitelist.validateAndBuildShellCommand(
+                    command = AdbCommandWhitelist.AllowedAdbCommand.SetAppOpMode(
+                        packageName = "io.pureg.launcher",
+                        appOp = AdbCommandWhitelist.AppOp.SYSTEM_ALERT_WINDOW,
+                        mode = AdbCommandWhitelist.AppOpMode.ALLOW,
+                    ),
+                    allowedSelfPackage = companionSelf,
+                    isTargetSystemPackage = false,
+                )
+            }.isFailure,
+        )
+
+        // Continua estritamente bloqueado para pacotes de sistema, protegidos ou arbitrários
+        assertTrue(
+            runCatching {
+                AdbCommandWhitelist.validateAndBuildShellCommand(
+                    command = AdbCommandWhitelist.AllowedAdbCommand.SetAppOpMode(
+                        packageName = "com.example.systemapp",
+                        appOp = AdbCommandWhitelist.AppOp.ACCESS_RESTRICTED_SETTINGS,
+                        mode = AdbCommandWhitelist.AppOpMode.ALLOW,
+                    ),
+                    allowedSelfPackage = companionSelf,
+                    isTargetSystemPackage = true,
+                )
+            }.isFailure,
+        )
+        assertTrue(
+            runCatching {
+                AdbCommandWhitelist.validateAndBuildShellCommand(
+                    command = AdbCommandWhitelist.AllowedAdbCommand.SetAppOpMode(
+                        packageName = "com.android.vending",
+                        appOp = AdbCommandWhitelist.AppOp.ACCESS_RESTRICTED_SETTINGS,
+                        mode = AdbCommandWhitelist.AppOpMode.ALLOW,
+                    ),
+                    allowedSelfPackage = companionSelf,
+                    isTargetSystemPackage = false,
+                )
+            }.isFailure,
+        )
+        assertTrue(
+            runCatching {
+                AdbCommandWhitelist.validateAndBuildShellCommand(
+                    command = AdbCommandWhitelist.AllowedAdbCommand.SetAppOpMode(
+                        packageName = companionSelf,
+                        appOp = AdbCommandWhitelist.AppOp.ACCESS_RESTRICTED_SETTINGS,
+                        mode = AdbCommandWhitelist.AppOpMode.ALLOW,
+                    ),
+                    allowedSelfPackage = companionSelf,
+                    isTargetSystemPackage = false,
+                )
+            }.isFailure,
+        )
+        assertFalse(
+            AdbCommandWhitelist.isValidRawShellCommand(
+                rawCommand = "appops set com.android.vending ACCESS_RESTRICTED_SETTINGS allow",
+                allowedSelfPackage = companionSelf,
+                isTargetSystemPackage = false,
+            ),
+        )
+    }
 }

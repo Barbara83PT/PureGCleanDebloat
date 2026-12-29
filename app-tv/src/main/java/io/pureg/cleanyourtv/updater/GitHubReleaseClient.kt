@@ -64,7 +64,7 @@ class GitHubReleaseClient {
             return@withContext ReleaseFetchResult.Failure(UpdaterErrorKind.INVALID_REPO)
         }
 
-        val cleanedToken = GitHubTokenVault.sanitizeToken(token).ifEmpty { null }
+        val cleanedToken = sanitizeOptionalToken(token)
         val latestUrl = "https://api.github.com/repos/$cleanedRepo/releases/latest"
 
         runCatching {
@@ -245,7 +245,7 @@ class GitHubReleaseClient {
             return@withContext AssetDownloadResult.Failure(UpdaterErrorKind.NETWORK_OR_IO)
         }
 
-        val cleanedToken = GitHubTokenVault.sanitizeToken(token).ifEmpty { null }
+        val cleanedToken = sanitizeOptionalToken(token)
         val partFile = File(destFile.parentFile, "${destFile.name}.part")
         destFile.parentFile?.mkdirs()
         partFile.delete()
@@ -422,6 +422,20 @@ class GitHubReleaseClient {
 
     private fun formatHttpDetail(status: Int, message: String?): String {
         return if (message.isNullOrBlank()) "HTTP $status" else "HTTP $status: $message"
+    }
+
+    private fun sanitizeOptionalToken(rawToken: String?): String? {
+        var cleaned = rawToken?.trim().orEmpty()
+            .removeSurrounding("\"")
+            .removeSurrounding("'")
+            .removeSurrounding("`")
+            .trim()
+        if (cleaned.startsWith("Bearer ", ignoreCase = true)) {
+            cleaned = cleaned.substring("Bearer ".length).trim()
+        } else if (cleaned.startsWith("token ", ignoreCase = true)) {
+            cleaned = cleaned.substring("token ".length).trim()
+        }
+        return cleaned.filterNot { it.isWhitespace() }.ifEmpty { null }
     }
 
     companion object {

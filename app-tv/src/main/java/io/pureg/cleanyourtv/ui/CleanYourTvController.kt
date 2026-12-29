@@ -113,8 +113,17 @@ sealed interface CleanYourTvEvent {
     data class HomeButtonPinFailed(val detail: String) : CleanYourTvEvent
     data object TvListingsPermissionGranted : CleanYourTvEvent
     data object RestrictedSettingsGranted : CleanYourTvEvent
+    data object RestrictedSettingsLauncherMissing : CleanYourTvEvent
+    data class RestrictedSettingsFailed(val detail: String) : CleanYourTvEvent
     data object RecoveryConflictRepaired : CleanYourTvEvent
     data object RecoveryConflictNotNeeded : CleanYourTvEvent
+}
+
+internal sealed interface RestrictedSettingsGrantResult {
+    data object Granted : RestrictedSettingsGrantResult
+    data object LauncherNotFound : RestrictedSettingsGrantResult
+    data object AdbRequired : RestrictedSettingsGrantResult
+    data class Failed(val detail: String) : RestrictedSettingsGrantResult
 }
 
 /**
@@ -703,6 +712,9 @@ class CleanYourTvController(context: Context) {
                 }
 
                 val isPureGDefaultHome = isPuregLauncherDefaultHome()
+                val blockedStockLauncher = desiredDisabledMap.any { (pkg, wantDisable) ->
+                    wantDisable && !GoogleTvRecoverySafetyPolicy.canDisableStockLauncher(pkg, isPureGDefaultHome)
+                }
                 val sanitizedDesired = desiredDisabledMap.filter { (pkg, wantDisable) ->
                     !wantDisable || GoogleTvRecoverySafetyPolicy.canDisableStockLauncher(pkg, isPureGDefaultHome)
                 }
@@ -713,6 +725,13 @@ class CleanYourTvController(context: Context) {
                     currentDisabledStates = currentStates,
                     desiredDisabledMap = sanitizedDesired,
                 )
+
+                if (blockedStockLauncher) {
+                    _events.tryEmit(CleanYourTvEvent.StockLauncherRequiresPureGDefault)
+                    if (plan.operations.isEmpty()) {
+                        return@withLock
+                    }
+                }
 
                 if (plan.operations.isEmpty()) {
                     _events.tryEmit(CleanYourTvEvent.OperationCompleted(0, 0))
@@ -1141,15 +1160,19 @@ class CleanYourTvController(context: Context) {
         }
     }
 
-    suspend fun grantRestrictedSettingsToLauncherSync(targetLauncherPackage: String? = null): Boolean {
+    internal suspend fun grantRestrictedSettingsDetailed(
+        targetLauncherPackage: String? = null,
+    ): RestrictedSettingsGrantResult {
         val verifiedLauncher = LauncherCompanionLocator.findVerifiedLauncherPackage(
             appContext,
             targetLauncherPackage ?: preferredHostLauncherPackage,
-        ) ?: return false
+        ) ?: return RestrictedSettingsGrantResult.LauncherNotFound
 
         if (adbEngine.status.value != AdbConnectionStatus.CONNECTED) {
             val status = adbEngine.connectAndAutoGrant(approvalWaitTimeoutMs = 2_000)
-            if (status != AdbConnectionStatus.CONNECTED) return false
+            if (status != AdbConnectionStatus.CONNECTED) {
+                return RestrictedSettingsGrantResult.AdbRequired
+            }
         }
         val setResult = adbEngine.executeWhitelisted(
             AdbCommandWhitelist.AllowedAdbCommand.SetAppOpMode(
@@ -1158,7 +1181,17 @@ class CleanYourTvController(context: Context) {
                 mode = AdbCommandWhitelist.AppOpMode.ALLOW,
             ),
         )
-        if (!setResult.isSuccess) return false
+        if (setResult.isFailure) {
+            val detail = setResult.exceptionOrNull()?.message?.takeIf { it.isNotBlank() }
+                ?: setResult.exceptionOrNull()?.javaClass?.simpleName
+                ?: "ADB error"
+            return RestrictedSettingsGrantResult.Failed(detail)
+        }
+        if (!isShellOperationSucceeded(setResult, expectedStateKeyword = null)) {
+            val detail = setResult.getOrNull()?.trim()?.take(120)?.ifBlank { null }
+                ?: "appops set failed"
+            return RestrictedSettingsGrantResult.Failed(detail)
+        }
 
         val checkResult = adbEngine.executeWhitelisted(
             AdbCommandWhitelist.AllowedAdbCommand.GetAppOpMode(
@@ -1166,22 +1199,38 @@ class CleanYourTvController(context: Context) {
                 appOp = AdbCommandWhitelist.AppOp.ACCESS_RESTRICTED_SETTINGS,
             ),
         )
-        val allowedNow = checkResult.getOrNull()
-            ?.contains("allow", ignoreCase = true) == true
+        val checkOutput = checkResult.getOrNull()?.trim().orEmpty()
+        val allowedNow = checkOutput.contains("allow", ignoreCase = true)
         refreshSystemFlags()
-        return allowedNow || setResult.isSuccess
+        if (allowedNow) {
+            return RestrictedSettingsGrantResult.Granted
+        }
+        if (checkResult.isFailure) {
+            val detail = checkResult.exceptionOrNull()?.message?.takeIf { it.isNotBlank() }
+                ?: "appops get failed"
+            return RestrictedSettingsGrantResult.Failed(detail)
+        }
+        if (!isShellOperationSucceeded(checkResult, expectedStateKeyword = null)) {
+            return RestrictedSettingsGrantResult.Failed(checkOutput.take(120).ifBlank { "appops get error" })
+        }
+        return RestrictedSettingsGrantResult.Granted
+    }
+
+    suspend fun grantRestrictedSettingsToLauncherSync(targetLauncherPackage: String? = null): Boolean {
+        return grantRestrictedSettingsDetailed(targetLauncherPackage) is RestrictedSettingsGrantResult.Granted
     }
 
     fun grantRestrictedSettingsToLauncher() {
         scope.launch {
-            val granted = grantRestrictedSettingsToLauncherSync()
-            _events.tryEmit(
-                if (granted) {
-                    CleanYourTvEvent.RestrictedSettingsGranted
-                } else {
-                    CleanYourTvEvent.AdbRequired
-                },
-            )
+            val event = when (val result = grantRestrictedSettingsDetailed()) {
+                RestrictedSettingsGrantResult.Granted -> CleanYourTvEvent.RestrictedSettingsGranted
+                RestrictedSettingsGrantResult.LauncherNotFound ->
+                    CleanYourTvEvent.RestrictedSettingsLauncherMissing
+                RestrictedSettingsGrantResult.AdbRequired -> CleanYourTvEvent.AdbRequired
+                is RestrictedSettingsGrantResult.Failed ->
+                    CleanYourTvEvent.RestrictedSettingsFailed(result.detail)
+            }
+            _events.tryEmit(event)
         }
     }
 

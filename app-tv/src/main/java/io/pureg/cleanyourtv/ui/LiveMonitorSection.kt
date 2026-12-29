@@ -23,17 +23,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -47,6 +42,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
+import androidx.tv.material3.Glow
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
@@ -200,8 +196,8 @@ internal fun MonitorTabContent(
                         shape = cardShape,
                     ),
                 ),
-                scale = TvFocusDefaults.cardScale(isListRow = true),
-                glow = TvFocusDefaults.cardGlow(),
+                scale = ClickableSurfaceDefaults.scale(focusedScale = 1.0f, pressedScale = 1.0f),
+                glow = ClickableSurfaceDefaults.glow(glow = Glow.None, focusedGlow = Glow.None),
             ) {
                 Row(
                     modifier = Modifier
@@ -302,8 +298,8 @@ internal fun MonitorTabContent(
                         shape = cardShape,
                     ),
                 ),
-                scale = TvFocusDefaults.cardScale(isListRow = true),
-                glow = TvFocusDefaults.cardGlow(),
+                scale = ClickableSurfaceDefaults.scale(focusedScale = 1.0f, pressedScale = 1.0f),
+                glow = ClickableSurfaceDefaults.glow(glow = Glow.None, focusedGlow = Glow.None),
             ) {
                 Row(
                     modifier = Modifier
@@ -490,8 +486,8 @@ private fun TelemetryHistoryChartCard(
                 shape = cardShape,
             ),
         ),
-        scale = TvFocusDefaults.cardScale(isListRow = true),
-        glow = TvFocusDefaults.cardGlow(),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.0f, pressedScale = 1.0f),
+        glow = ClickableSurfaceDefaults.glow(glow = Glow.None, focusedGlow = Glow.None),
     ) {
         Column(
             modifier = Modifier
@@ -652,20 +648,23 @@ private fun ProcessSummaryRow(
     val scheme = LocalPureGVisualScheme.current
     val shape = RoundedCornerShape(scheme.controlRadius)
     val focusBorderColor = if (scheme.profile.isGlass) scheme.focusRingColor else scheme.itemFocusedBorder
-    var isFocused by remember { mutableStateOf(false) }
 
+    // Focável para navegação e scroll por D-Pad na TV, mas com destaque apenas de leitura (anel limpo, sem inversão de botão)
     Surface(
         onClick = {},
         modifier = Modifier
             .fillMaxWidth()
-            .onFocusChanged { isFocused = it.isFocused }
             .focusProperties {
                 left = activeSidebarFocusRequester
             },
         shape = ClickableSurfaceDefaults.shape(shape = shape),
-        colors = TvFocusDefaults.cardColors(
+        colors = ClickableSurfaceDefaults.colors(
             containerColor = scheme.cardSurface,
             contentColor = scheme.onSurface,
+            focusedContainerColor = scheme.cardSurface,
+            focusedContentColor = scheme.onSurface,
+            pressedContainerColor = scheme.cardSurface,
+            pressedContentColor = scheme.onSurface,
         ),
         border = ClickableSurfaceDefaults.border(
             border = Border(
@@ -681,15 +680,9 @@ private fun ProcessSummaryRow(
                 shape = shape,
             ),
         ),
-        scale = TvFocusDefaults.cardScale(isListRow = true),
-        glow = TvFocusDefaults.cardGlow(),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.0f, pressedScale = 1.0f),
+        glow = ClickableSurfaceDefaults.glow(glow = Glow.None, focusedGlow = Glow.None),
     ) {
-        val titleColor = if (isFocused) scheme.itemFocusedText else scheme.onSurface
-        val subtitleColor = if (isFocused) scheme.focusSubtext else scheme.onSurfaceVariant
-        val rssColor = if (isFocused) scheme.itemFocusedText else scheme.primary
-        val badgeBg = if (isFocused) scheme.itemFocusedText.copy(alpha = 0.16f) else scheme.primaryContainer
-        val badgeFg = if (isFocused) scheme.itemFocusedText else scheme.onPrimaryContainer
-
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -709,7 +702,7 @@ private fun ProcessSummaryRow(
                         text = friendlyName,
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,
-                        color = titleColor,
+                        color = scheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
@@ -717,15 +710,15 @@ private fun ProcessSummaryRow(
                     if (isInCleanYourTv) {
                         PureGStatusPill(
                             text = stringResource(R.string.companion_monitor_cleanyourtv_badge),
-                            containerColor = badgeBg,
-                            contentColor = badgeFg,
+                            containerColor = scheme.primaryContainer,
+                            contentColor = scheme.onPrimaryContainer,
                         )
                     }
                 }
                 Text(
                     text = summary.packageName,
                     style = MaterialTheme.typography.labelSmall,
-                    color = subtitleColor,
+                    color = scheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -734,7 +727,7 @@ private fun ProcessSummaryRow(
                 text = formatMb(summary.totalRssMb),
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Bold,
-                color = rssColor,
+                color = scheme.primary,
                 maxLines = 1,
             )
         }

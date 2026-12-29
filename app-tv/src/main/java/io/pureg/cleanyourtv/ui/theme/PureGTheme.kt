@@ -23,6 +23,7 @@ import androidx.tv.material3.ClickableSurfaceColors
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.ClickableSurfaceGlow
 import androidx.tv.material3.ClickableSurfaceScale
+import androidx.tv.material3.ColorScheme
 import androidx.tv.material3.Glow
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.SelectableSurfaceBorder
@@ -31,6 +32,7 @@ import androidx.tv.material3.SelectableSurfaceDefaults
 import androidx.tv.material3.SelectableSurfaceScale
 import androidx.tv.material3.Shapes
 import androidx.tv.material3.darkColorScheme
+import androidx.tv.material3.lightColorScheme
 import io.pureg.cleanyourtv.ui.themes.glass.resolveGlassTvScheme
 import io.pureg.cleanyourtv.ui.themes.nothing.resolveNothingTvScheme
 import io.pureg.cleanyourtv.ui.themes.material.resolveMaterialTvScheme
@@ -236,6 +238,38 @@ object TvFocusDefaults {
     }
 }
 
+internal fun buildTvMaterialColorScheme(scheme: TvPureGVisualScheme): ColorScheme {
+    return if (scheme.isDay) {
+        lightColorScheme(
+            primary = scheme.primary,
+            onPrimary = scheme.onPrimary,
+            secondary = scheme.secondary,
+            onSecondary = scheme.onSecondary,
+            tertiary = scheme.tertiary,
+            onTertiary = scheme.onTertiary,
+            background = scheme.surface,
+            surface = scheme.surfaceContainerLow,
+            onSurface = scheme.onSurface,
+            error = scheme.error,
+            onError = scheme.onError,
+        )
+    } else {
+        darkColorScheme(
+            primary = scheme.primary,
+            onPrimary = scheme.onPrimary,
+            secondary = scheme.secondary,
+            onSecondary = scheme.onSecondary,
+            tertiary = scheme.tertiary,
+            onTertiary = scheme.onTertiary,
+            background = scheme.surface,
+            surface = scheme.surfaceContainerLow,
+            onSurface = scheme.onSurface,
+            error = scheme.error,
+            onError = scheme.onError,
+        )
+    }
+}
+
 @Composable
 fun CleanYourTvTheme(
     profile: TvPureGProfile,
@@ -255,6 +289,7 @@ fun CleanYourTvTheme(
         }
     }
     val scheme = remember(profile, isDay) { resolveTvVisualScheme(profile, isDay) }
+    val colorScheme = remember(scheme) { buildTvMaterialColorScheme(scheme) }
     val typography = remember(profile) { typographyForTvProfile(profile) }
     val shapes = remember(profile) { shapesForTvProfile(profile) }
 
@@ -263,19 +298,7 @@ fun CleanYourTvTheme(
         LocalUltraLightMode provides ultraLight,
     ) {
         MaterialTheme(
-            colorScheme = darkColorScheme(
-                primary = scheme.primary,
-                onPrimary = scheme.onPrimary,
-                secondary = scheme.secondary,
-                onSecondary = scheme.onSecondary,
-                tertiary = scheme.tertiary,
-                onTertiary = scheme.onTertiary,
-                background = scheme.surface,
-                surface = scheme.surfaceContainerLow,
-                onSurface = scheme.onSurface,
-                error = scheme.error,
-                onError = scheme.onError,
-            ),
+            colorScheme = colorScheme,
             typography = typography,
             shapes = shapes,
             content = content,

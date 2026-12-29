@@ -76,19 +76,18 @@ class CleanYourTvBridgeService : Service() {
             ) == PackageManager.PERMISSION_GRANTED
 
             return Bundle().apply {
-                putString(CleanYourTvBridgeContract.KEY_ADB_STATUS, adbStatus.name)
-                putString(CleanYourTvBridgeContract.KEY_ACTIVE_ENDPOINT, controller.adbEngine.activeEndpoint.value)
-                putBoolean(CleanYourTvBridgeContract.KEY_HAS_WRITE_SECURE_SETTINGS, hasWriteSecure)
-                putBoolean(
-                    CleanYourTvBridgeContract.KEY_HAS_READ_TV_LISTINGS,
-                    launcherInfo?.hasReadTvListings == true,
+                CleanYourTvBridgeStatusCodec.writeStatusFields(
+                    adbStatus = adbStatus.name,
+                    activeEndpoint = controller.adbEngine.activeEndpoint.value,
+                    hasWriteSecureSettings = hasWriteSecure,
+                    hasReadTvListings = launcherInfo?.hasReadTvListings == true,
+                    isPureGDefaultHome = launcherInfo?.isDefaultHome == true,
+                    companionVersionName = BuildConfig.VERSION_NAME,
+                    companionVersionCode = BuildConfig.VERSION_CODE.toLong(),
+                    putString = ::putString,
+                    putBoolean = ::putBoolean,
+                    putLong = ::putLong,
                 )
-                putBoolean(
-                    CleanYourTvBridgeContract.KEY_IS_PUREG_DEFAULT_HOME,
-                    launcherInfo?.isDefaultHome == true,
-                )
-                putString(CleanYourTvBridgeContract.KEY_COMPANION_VERSION_NAME, BuildConfig.VERSION_NAME)
-                putInt(CleanYourTvBridgeContract.KEY_COMPANION_VERSION_CODE, BuildConfig.VERSION_CODE)
             }
         }
 
@@ -283,5 +282,32 @@ class CleanYourTvBridgeService : Service() {
         }
         val fallbackError = AdbContentQueryParser.extractProviderError(fallbackText)
         return fallbackText to fallbackError
+    }
+}
+
+/**
+ * Serializador tipado dos campos de estado da ponte AIDL (`getStatus`), garantindo que
+ * `companion_version_code` é sempre gravado como `Long` (alinhado com `getLong` da PureG Launcher).
+ */
+internal object CleanYourTvBridgeStatusCodec {
+    fun writeStatusFields(
+        adbStatus: String,
+        activeEndpoint: String?,
+        hasWriteSecureSettings: Boolean,
+        hasReadTvListings: Boolean,
+        isPureGDefaultHome: Boolean,
+        companionVersionName: String,
+        companionVersionCode: Long,
+        putString: (String, String?) -> Unit,
+        putBoolean: (String, Boolean) -> Unit,
+        putLong: (String, Long) -> Unit,
+    ) {
+        putString(CleanYourTvBridgeContract.KEY_ADB_STATUS, adbStatus)
+        putString(CleanYourTvBridgeContract.KEY_ACTIVE_ENDPOINT, activeEndpoint)
+        putBoolean(CleanYourTvBridgeContract.KEY_HAS_WRITE_SECURE_SETTINGS, hasWriteSecureSettings)
+        putBoolean(CleanYourTvBridgeContract.KEY_HAS_READ_TV_LISTINGS, hasReadTvListings)
+        putBoolean(CleanYourTvBridgeContract.KEY_IS_PUREG_DEFAULT_HOME, isPureGDefaultHome)
+        putString(CleanYourTvBridgeContract.KEY_COMPANION_VERSION_NAME, companionVersionName)
+        putLong(CleanYourTvBridgeContract.KEY_COMPANION_VERSION_CODE, companionVersionCode)
     }
 }

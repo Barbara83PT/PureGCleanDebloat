@@ -311,6 +311,10 @@ fun CleanYourTvAppScreen(
                     resources.getString(R.string.companion_grant_tv_listings_done)
                 CleanYourTvEvent.RestrictedSettingsGranted ->
                     resources.getString(R.string.companion_grant_restricted_done)
+                CleanYourTvEvent.RestrictedSettingsLauncherMissing ->
+                    resources.getString(R.string.companion_launcher_missing)
+                is CleanYourTvEvent.RestrictedSettingsFailed ->
+                    resources.getString(R.string.companion_grant_restricted_failed, event.detail)
                 CleanYourTvEvent.RecoveryConflictRepaired ->
                     resources.getString(R.string.companion_repair_done)
                 CleanYourTvEvent.RecoveryConflictNotNeeded ->
@@ -318,7 +322,12 @@ fun CleanYourTvAppScreen(
                 else -> null
             }
             if (msg != null) {
-                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                val duration = if (event is CleanYourTvEvent.RestrictedSettingsFailed) {
+                    Toast.LENGTH_LONG
+                } else {
+                    Toast.LENGTH_SHORT
+                }
+                Toast.makeText(context, msg, duration).show()
             }
         }
     }

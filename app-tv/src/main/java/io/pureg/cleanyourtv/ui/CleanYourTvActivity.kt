@@ -84,7 +84,6 @@ class CleanYourTvActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        updaterController.stopPhoneTokenBridge()
         if (!isChangingConfigurations) {
             controller.releaseAdbConnection()
         }

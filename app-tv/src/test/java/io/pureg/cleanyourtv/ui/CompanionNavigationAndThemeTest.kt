@@ -12,6 +12,7 @@ import io.pureg.cleanyourtv.cleanyourtv.ManagedPackageItem
 import io.pureg.cleanyourtv.cleanyourtv.PackageRoleCategory
 import io.pureg.cleanyourtv.core.R as CoreR
 import io.pureg.cleanyourtv.ui.theme.TvPureGProfile
+import io.pureg.cleanyourtv.ui.theme.buildTvMaterialColorScheme
 import io.pureg.cleanyourtv.ui.theme.resolveTvVisualScheme
 import io.pureg.cleanyourtv.updater.GitHubReleaseAsset
 import io.pureg.cleanyourtv.updater.GitHubReleaseInfo
@@ -361,6 +362,23 @@ class CompanionNavigationAndThemeTest {
                 )
             }
         }
+    }
+
+    @Test
+    fun `Glass usa anel de foco uniforme e Modo Dia usa lightColorScheme`() {
+        for (isDay in listOf(false, true)) {
+            val glass = resolveTvVisualScheme(TvPureGProfile.GLASS, isDay = isDay)
+            assertEquals(glass.focusRingColor, glass.itemFocusedBorder)
+            assertTrue("Anel de foco Glass deve ser visível (isDay=$isDay)", glass.itemFocusedBorder.alpha > 0f)
+        }
+
+        val dayScheme = resolveTvVisualScheme(TvPureGProfile.MATERIAL, isDay = true)
+        val nightScheme = resolveTvVisualScheme(TvPureGProfile.MATERIAL, isDay = false)
+        val dayColors = buildTvMaterialColorScheme(dayScheme)
+        val nightColors = buildTvMaterialColorScheme(nightScheme)
+        assertTrue(dayColors.background.luminance() > 0.5f)
+        assertTrue(nightColors.background.luminance() < 0.2f)
+        assertTrue(dayColors.surfaceVariant.luminance() > nightColors.surfaceVariant.luminance())
     }
 
     private fun contrastRatio(fg: Color, bg: Color): Float {

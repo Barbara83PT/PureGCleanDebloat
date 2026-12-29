@@ -67,6 +67,12 @@ object AdbCommandWhitelist {
     const val MAX_DISPLAY_DENSITY_DPI = 1000
     private const val MAX_ACCESSIBILITY_SERVICES = 32
 
+    /** Pacotes oficiais da PureG Launcher autorizados a desbloquear ACCESS_RESTRICTED_SETTINGS. */
+    val AUTHORIZED_PUREG_LAUNCHER_PACKAGES: Set<String> = setOf(
+        ProtectedServicesPolicy.PUREG_BASE_PACKAGE,
+        "${ProtectedServicesPolicy.PUREG_BASE_PACKAGE}.debug",
+    )
+
     enum class AllowedPermission(val androidName: String) {
         WRITE_SECURE_SETTINGS(WRITE_SECURE_SETTINGS_PERMISSION),
         READ_TV_LISTINGS(READ_TV_LISTINGS_PERMISSION),
@@ -510,16 +516,22 @@ object AdbCommandWhitelist {
             }
 
             is AllowedAdbCommand.SetAppOpMode -> {
-                require(!isTargetSystemPackage) {
-                    "Permissões especiais restritas a aplicações instaladas pelo utilizador."
+                val isAuthorizedPuregRestrictedUnlock =
+                    command.appOp == AppOp.ACCESS_RESTRICTED_SETTINGS &&
+                        command.mode == AppOpMode.ALLOW &&
+                        command.packageName in AUTHORIZED_PUREG_LAUNCHER_PACKAGES
+                if (!isAuthorizedPuregRestrictedUnlock) {
+                    require(!isTargetSystemPackage) {
+                        "Permissões especiais restritas a aplicações instaladas pelo utilizador."
+                    }
+                    requireSafeUserPackage(
+                        packageName = command.packageName,
+                        operation = "alterar permissões especiais",
+                        allowedSelfPackage = allowedSelfPackage,
+                        authorizedTargetPackages = authorizedTargetPackages,
+                        extraProtectedPackages = extraProtectedPackages,
+                    )
                 }
-                requireSafeUserPackage(
-                    packageName = command.packageName,
-                    operation = "alterar permissões especiais",
-                    allowedSelfPackage = allowedSelfPackage,
-                    authorizedTargetPackages = authorizedTargetPackages,
-                    extraProtectedPackages = extraProtectedPackages,
-                )
                 "appops set ${command.packageName} ${command.appOp.opName} ${command.mode.modeName}"
             }
 

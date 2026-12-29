@@ -67,6 +67,7 @@
     <string name="companion_updater_up_to_date">Já está na versão mais recente (%1$s)</string>
     <string name="companion_updater_latest_release">Última release: %1$s</string>
     <string name="companion_updater_sha256_verified">Verificação SHA-256 ativa</string>
+    <string name="companion_updater_sha256_unavailable">Sem checksum SHA-256</string>
     <string name="companion_updater_permission_desc">Autorize o PureG Clean Debloat a instalar atualizações nas definições do sistema.</string>
     <string name="companion_updater_back_to_system">Voltar a Sistema &amp; ADB</string>
     <string name="companion_updater_step_check">Verificar</string>
@@ -97,6 +98,7 @@
     <string name="companion_grant_restricted">Desbloquear Acessibilidade (Android 13/14+)</string>
     <string name="companion_grant_restricted_desc">Concede ACCESS_RESTRICTED_SETTINGS à PureG Launcher via ADB</string>
     <string name="companion_grant_restricted_done">Definições restritas desbloqueadas para a PureG Launcher.</string>
+    <string name="companion_grant_restricted_failed">Não foi possível desbloquear definições restritas: %1$s</string>
     <string name="companion_section_home_group">Botão Home</string>
     <string name="companion_section_permissions_group">Permissões &amp; Reparação</string>
     <string name="companion_adb_short_connected">ADB Ligado</string>

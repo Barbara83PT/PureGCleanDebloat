@@ -1105,17 +1105,6 @@ private fun NothingNavRow(
                         .size(6.dp)
                         .background(accentRed, CircleShape),
                 )
-            } else {
-                Text(
-                    text = ">",
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontFamily = scheme.labelFont,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                    ),
-                    color = scheme.onSurfaceVariant,
-                    maxLines = 1,
-                )
             }
         }
     }

@@ -59,9 +59,9 @@ fun resolveGlassTvScheme(isDay: Boolean): TvPureGVisualScheme = if (!isDay) {
         itemSelectedBg = Color(0xFF99CBFF),
         itemSelectedBorder = Color(0x997DD3FC),
         itemSelectedText = Color(0xFF003354),
-        // Foco Luminoso Branco tvOS: pílula branca substitui o contorno (Border.None no foco)
+        // Foco Luminoso Branco tvOS com anel de foco uniforme entre todos os cartões Glass
         itemFocusedBg = Color(0xF5FFFFFF),
-        itemFocusedBorder = Color.Transparent,
+        itemFocusedBorder = Color(0xFF7DD3FC),
         itemFocusedText = Color(0xFF111111),
         focusSubtext = Color(0x9E111111),
     )
@@ -111,9 +111,9 @@ fun resolveGlassTvScheme(isDay: Boolean): TvPureGVisualScheme = if (!isDay) {
         itemSelectedBg = Color(0xFF0E6BA8),
         itemSelectedBorder = Color(0x990284C7),
         itemSelectedText = Color(0xFFFFFFFF),
-        // Foco Luminoso Branco tvOS: pílula branca substitui o contorno (Border.None no foco)
+        // Foco Luminoso Branco tvOS com anel de foco uniforme entre todos os cartões Glass (Dia)
         itemFocusedBg = Color(0xFFFFFFFF),
-        itemFocusedBorder = Color.Transparent,
+        itemFocusedBorder = Color(0xFF0284C7),
         itemFocusedText = Color(0xFF191C20),
         focusSubtext = Color(0xFF404750),
     )

@@ -96,11 +96,10 @@ class LocalAdbEngine(context: Context) {
         return withContext(Dispatchers.IO) {
             val shellCmd = runCatching {
                 val activeKeyboards = ProtectedServicesPolicy.resolveActiveKeyboardPackages(appContext)
-                val isTargetSystem = when (command) {
-                    is AdbCommandWhitelist.AllowedAdbCommand.DisablePackageForUser0 ->
-                        isSystemPackage(command.packageName)
-                    else -> true
-                }
+                val isTargetSystem = resolveIsTargetSystemPackage(
+                    command = command,
+                    isSystemPackageLookup = ::isSystemPackage,
+                )
                 AdbCommandWhitelist.validateAndBuildShellCommand(
                     command = command,
                     allowedSelfPackage = appContext.packageName,
@@ -241,9 +240,24 @@ class LocalAdbEngine(context: Context) {
         }.getOrDefault(true) // Fail-closed se não for possível determinar
     }
 
-    private companion object {
+    internal companion object {
         private const val DEFAULT_APPROVAL_WAIT_TIMEOUT_MS = 15_000
         private const val IDLE_SOCKET_TIMEOUT_MS = 25_000L
         private const val READ_TV_LISTINGS_PERMISSION = "android.permission.READ_TV_LISTINGS"
+
+        internal fun resolveIsTargetSystemPackage(
+            command: AdbCommandWhitelist.AllowedAdbCommand,
+            isSystemPackageLookup: (String) -> Boolean,
+        ): Boolean = when (command) {
+            is AdbCommandWhitelist.AllowedAdbCommand.DisablePackageForUser0 ->
+                isSystemPackageLookup(command.packageName)
+            is AdbCommandWhitelist.AllowedAdbCommand.SetAppOpMode ->
+                if (command.packageName in AdbCommandWhitelist.AUTHORIZED_PUREG_LAUNCHER_PACKAGES) {
+                    false
+                } else {
+                    isSystemPackageLookup(command.packageName)
+                }
+            else -> true
+        }
     }
 }
