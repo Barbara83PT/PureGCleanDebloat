@@ -143,6 +143,7 @@ class AdbSessionManager(
         fallbackMdnsDiscovery: Boolean = false,
         approvalWaitTimeoutMs: Int = DEFAULT_APPROVAL_WAIT_TIMEOUT_MS,
         onConnected: (suspend (AdbConnection) -> Unit)? = null,
+        allowReconnect: Boolean = true,
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             val trimmed = shellCommand.trim()
@@ -159,6 +160,7 @@ class AdbSessionManager(
                     fallbackMdnsDiscovery = fallbackMdnsDiscovery,
                     approvalWaitTimeoutMs = approvalWaitTimeoutMs,
                     onConnected = onConnected,
+                    allowReconnect = allowReconnect,
                 ) { conn ->
                     conn.executeShell(trimmed)
                 }
@@ -309,6 +311,8 @@ class AdbSessionManager(
         withContext(Dispatchers.IO) {
             connectionMutex.withLock {
                 closePooledConnectionLocked()
+                _activeEndpoint.value = null
+                _status.value = AdbConnectionStatus.DISCONNECTED
             }
         }
     }
@@ -326,6 +330,7 @@ class AdbSessionManager(
         fallbackMdnsDiscovery: Boolean,
         approvalWaitTimeoutMs: Int,
         onConnected: (suspend (AdbConnection) -> Unit)?,
+        allowReconnect: Boolean = true,
         operation: (AdbConnection) -> T,
     ): T {
         val keys = keyVault.getOrCreateKeys()
@@ -335,6 +340,7 @@ class AdbSessionManager(
             fallbackMdnsDiscovery = fallbackMdnsDiscovery,
             approvalWaitTimeoutMs = approvalWaitTimeoutMs,
             onConnected = onConnected,
+            allowReconnect = allowReconnect,
         )
         return try {
             val out = operation(conn)
@@ -350,6 +356,11 @@ class AdbSessionManager(
             throw pinErr
         } catch (ioErr: IOException) {
             closePooledConnectionLocked()
+            if (!allowReconnect) {
+                lastConnectionError = ioErr.message
+                _status.value = AdbConnectionStatus.DISCONNECTED
+                throw IOException(lastConnectionError ?: "Ligação ADB perdida em modo passivo.", ioErr)
+            }
             if (!AdbConnection.isRecoverableTransportError(ioErr)) {
                 lastConnectionError = ioErr.message
             }
@@ -432,12 +443,17 @@ class AdbSessionManager(
         fallbackMdnsDiscovery: Boolean,
         approvalWaitTimeoutMs: Int,
         onConnected: (suspend (AdbConnection) -> Unit)?,
+        allowReconnect: Boolean = true,
     ): AdbConnection {
         val existing = pooledConnection
         if (existing != null && existing.isAlive()) {
             return existing
         }
         closePooledConnectionLocked()
+        if (!allowReconnect) {
+            _status.value = AdbConnectionStatus.DISCONNECTED
+            throw IOException(lastConnectionError ?: "Ligação ADB indisponível em modo passivo.")
+        }
         val target = _activeTarget.value
         if (target != null) {
             val reconnected = try {

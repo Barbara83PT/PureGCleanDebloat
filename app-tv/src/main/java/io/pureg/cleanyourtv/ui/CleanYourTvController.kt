@@ -11,6 +11,7 @@ import io.pureg.cleanyourtv.adb.AdbCommandWhitelist
 import io.pureg.cleanyourtv.adb.AdbConnectionStatus
 import io.pureg.cleanyourtv.adb.LocalAdbEngine
 import io.pureg.cleanyourtv.adb.VerifiedPackageStates
+import io.pureg.cleanyourtv.bridge.CleanYourTvBridgeServerPolicy
 import io.pureg.cleanyourtv.cleanyourtv.CleanCategoryCatalog
 import io.pureg.cleanyourtv.cleanyourtv.CleanYourTvCatalog
 import io.pureg.cleanyourtv.cleanyourtv.CleanYourTvCatalogDefaults
@@ -261,6 +262,21 @@ class CleanYourTvController(context: Context) {
         }
     }
 
+    fun releaseAdbConnectionIfIdle(activeBridgeCalls: Int = 0) {
+        fun canRelease(): Boolean = CleanYourTvBridgeServerPolicy.shouldReleaseAdbConnection(
+            operationLocked = operationMutex.isLocked,
+            refreshLocked = refreshMutex.isLocked,
+            repairLocked = recoveryRepairMutex.isLocked,
+            monitorSampling = monitorController.uiState.value.isSampling,
+            activeBridgeCalls = activeBridgeCalls,
+        )
+        if (!canRelease()) return
+        scope.launch {
+            if (!canRelease()) return@launch
+            adbEngine.releaseConnection()
+        }
+    }
+
     fun shutdown() {
         runCatching { monitorController.shutdown() }
         runCatching { adbEngine.close() }
@@ -430,11 +446,15 @@ class CleanYourTvController(context: Context) {
             .asSequence()
             .filterNot { pkg ->
                 val isSys = metaByPackage[pkg]?.isSystemApp ?: true
-                ProtectedServicesPolicy.isProtected(
+                val isProtected = ProtectedServicesPolicy.isProtected(
                     packageName = pkg,
                     selfPackageName = selfPackage,
                     extraProtectedPackages = activeKeyboards,
                     isSystemPackage = isSys,
+                )
+                !ProtectedServicesPolicy.shouldIncludeInInventory(
+                    isProtected = isProtected,
+                    isDisabled = pkg in disabledSet,
                 )
             }
             .filter { pkg ->
@@ -712,15 +732,53 @@ class CleanYourTvController(context: Context) {
                 }
 
                 val isPureGDefaultHome = isPuregLauncherDefaultHome()
+                val activeKeyboards = ProtectedServicesPolicy.resolveActiveKeyboardPackages(appContext)
                 val blockedStockLauncher = desiredDisabledMap.any { (pkg, wantDisable) ->
                     wantDisable && !GoogleTvRecoverySafetyPolicy.canDisableStockLauncher(pkg, isPureGDefaultHome)
                 }
-                val sanitizedDesired = desiredDisabledMap.filter { (pkg, wantDisable) ->
+                val sanitizedStock = desiredDisabledMap.filter { (pkg, wantDisable) ->
                     !wantDisable || GoogleTvRecoverySafetyPolicy.canDisableStockLauncher(pkg, isPureGDefaultHome)
                 }
+                val sanitizedDesired = ProtectedServicesPolicy.filterProtectedDisableRequests(
+                    desiredDisabledMap = sanitizedStock,
+                    isProtected = { pkg ->
+                        val isSys = _uiState.value.allPackages
+                            .firstOrNull { it.packageName == pkg }
+                            ?.isSystemApp ?: true
+                        ProtectedServicesPolicy.isProtected(
+                            packageName = pkg,
+                            selfPackageName = appContext.packageName,
+                            extraProtectedPackages = activeKeyboards,
+                            isSystemPackage = isSys,
+                        )
+                    },
+                )
 
+                val launcherXInstalled = StockLauncherResolver.isPackageInstalled(
+                    appContext,
+                    GoogleTvRecoverySafetyPolicy.LAUNCHERX_PACKAGE,
+                )
+                val launcherXDisabled = StockLauncherResolver.isPackageDisabled(
+                    appContext,
+                    GoogleTvRecoverySafetyPolicy.LAUNCHERX_PACKAGE,
+                )
+                val setupWraithInstalled = StockLauncherResolver.isPackageInstalled(
+                    appContext,
+                    GoogleTvRecoverySafetyPolicy.SETUPWRAITH_PACKAGE,
+                )
+                val setupWraithDisabled = StockLauncherResolver.isPackageDisabled(
+                    appContext,
+                    GoogleTvRecoverySafetyPolicy.SETUPWRAITH_PACKAGE,
+                )
                 val currentItems = _uiState.value.allPackages
-                val currentStates = currentItems.associate { it.packageName to it.isDisabled }
+                val inventoryStates = currentItems.associate { it.packageName to it.isDisabled }
+                val currentStates = GoogleTvRecoverySafetyPolicy.currentStatesIncludingActualRecoveryPackages(
+                    inventoryStates = inventoryStates,
+                    launcherXInstalled = launcherXInstalled,
+                    launcherXDisabled = launcherXDisabled,
+                    setupWraithInstalled = setupWraithInstalled,
+                    setupWraithDisabled = setupWraithDisabled,
+                )
                 val plan = GoogleTvRecoverySafetyPolicy.planSafeCustomOperations(
                     currentDisabledStates = currentStates,
                     desiredDisabledMap = sanitizedDesired,
@@ -742,21 +800,23 @@ class CleanYourTvController(context: Context) {
                 val isRestoreBatch = plan.operations.all { !it.shouldDisable }
                 val beforeSnapshot = monitorController.captureSnapshot(adbEngine)
 
-                val launcherXInstalled = StockLauncherResolver.isPackageInstalled(
-                    appContext,
-                    GoogleTvRecoverySafetyPolicy.LAUNCHERX_PACKAGE,
-                )
-                var launcherXCurrentlyDisabled = StockLauncherResolver.isPackageDisabled(
-                    appContext,
-                    GoogleTvRecoverySafetyPolicy.LAUNCHERX_PACKAGE,
-                )
+                var launcherXCurrentlyDisabled = launcherXDisabled
 
                 var updated = 0
                 var failed = 0
                 var disabledLauncherXInBatch = false
+                var setupWraithDisableFailed = false
                 plan.operations.forEachIndexed { index, op ->
                     _uiState.update {
                         it.copy(progress = OperationProgress(index + 1, plan.operations.size, op.packageName))
+                    }
+                    if (GoogleTvRecoverySafetyPolicy.shouldSkipLauncherXDisableAfterSetupWraithFailure(
+                            setupWraithDisableFailed = setupWraithDisableFailed,
+                            operation = op,
+                        )
+                    ) {
+                        failed++
+                        return@forEachIndexed
                     }
                     if (!op.shouldDisable &&
                         GoogleTvRecoverySafetyPolicy.shouldSkipSetupWraithEnable(
@@ -783,6 +843,11 @@ class CleanYourTvController(context: Context) {
                         }
                     } else {
                         failed++
+                        if (op.shouldDisable &&
+                            op.packageName == GoogleTvRecoverySafetyPolicy.SETUPWRAITH_PACKAGE
+                        ) {
+                            setupWraithDisableFailed = true
+                        }
                     }
                 }
 
@@ -996,7 +1061,10 @@ class CleanYourTvController(context: Context) {
      */
     fun pinPureGAsHomeLauncher() {
         scope.launch {
-            val result = pinPureGAsHomeLauncherInternal(preferredHostLauncherPackage, approvalWaitTimeoutMs = 15_000)
+            val result = pinPureGAsHomeLauncherInternal(
+                preferredHostLauncherPackage,
+                approvalWaitTimeoutMs = CleanYourTvBridgeServerPolicy.INTERACTIVE_APPROVAL_WAIT_TIMEOUT_MS,
+            )
             if (result.requiresAdb) {
                 _homePinEvents.tryEmit(CleanYourTvEvent.HomeButtonPinRequiresAdb)
             } else if (result.success) {
@@ -1014,7 +1082,7 @@ class CleanYourTvController(context: Context) {
         return pinPureGAsHomeLauncherInternal(
             targetLauncherPackage = targetLauncherPackage,
             explicitComponent = explicitComponent,
-            approvalWaitTimeoutMs = 2_500,
+            approvalWaitTimeoutMs = CleanYourTvBridgeServerPolicy.INTERACTIVE_APPROVAL_WAIT_TIMEOUT_MS,
         ).success
     }
 
@@ -1028,7 +1096,7 @@ class CleanYourTvController(context: Context) {
     private suspend fun pinPureGAsHomeLauncherInternal(
         targetLauncherPackage: String? = null,
         explicitComponent: String? = null,
-        approvalWaitTimeoutMs: Int = 15_000,
+        approvalWaitTimeoutMs: Int = CleanYourTvBridgeServerPolicy.INTERACTIVE_APPROVAL_WAIT_TIMEOUT_MS,
     ): HomePinOutcome = operationMutex.withLock {
         val launcherInfo = LauncherCompanionLocator.inspectLauncher(
             appContext,
@@ -1097,7 +1165,9 @@ class CleanYourTvController(context: Context) {
             }
 
             if (adbEngine.status.value != AdbConnectionStatus.CONNECTED) {
-                val status = adbEngine.connectAndAutoGrant(approvalWaitTimeoutMs = 0)
+                val status = adbEngine.connectAndAutoGrant(
+                    approvalWaitTimeoutMs = CleanYourTvBridgeServerPolicy.SILENT_APPROVAL_WAIT_TIMEOUT_MS,
+                )
                 if (status != AdbConnectionStatus.CONNECTED) {
                     return@withLock false
                 }
@@ -1133,7 +1203,9 @@ class CleanYourTvController(context: Context) {
         if (alreadyGranted) return true
 
         if (adbEngine.status.value != AdbConnectionStatus.CONNECTED) {
-            val status = adbEngine.connectAndAutoGrant(approvalWaitTimeoutMs = 2_000)
+            val status = adbEngine.connectAndAutoGrant(
+                approvalWaitTimeoutMs = CleanYourTvBridgeServerPolicy.INTERACTIVE_APPROVAL_WAIT_TIMEOUT_MS,
+            )
             if (status != AdbConnectionStatus.CONNECTED) return false
         }
         adbEngine.executeWhitelisted(
@@ -1169,7 +1241,9 @@ class CleanYourTvController(context: Context) {
         ) ?: return RestrictedSettingsGrantResult.LauncherNotFound
 
         if (adbEngine.status.value != AdbConnectionStatus.CONNECTED) {
-            val status = adbEngine.connectAndAutoGrant(approvalWaitTimeoutMs = 2_000)
+            val status = adbEngine.connectAndAutoGrant(
+                approvalWaitTimeoutMs = CleanYourTvBridgeServerPolicy.INTERACTIVE_APPROVAL_WAIT_TIMEOUT_MS,
+            )
             if (status != AdbConnectionStatus.CONNECTED) {
                 return RestrictedSettingsGrantResult.AdbRequired
             }
@@ -1200,7 +1274,7 @@ class CleanYourTvController(context: Context) {
             ),
         )
         val checkOutput = checkResult.getOrNull()?.trim().orEmpty()
-        val allowedNow = checkOutput.contains("allow", ignoreCase = true)
+        val allowedNow = isExplicitAppOpAllowConfirmed(checkOutput)
         refreshSystemFlags()
         if (allowedNow) {
             return RestrictedSettingsGrantResult.Granted
@@ -1213,7 +1287,8 @@ class CleanYourTvController(context: Context) {
         if (!isShellOperationSucceeded(checkResult, expectedStateKeyword = null)) {
             return RestrictedSettingsGrantResult.Failed(checkOutput.take(120).ifBlank { "appops get error" })
         }
-        return RestrictedSettingsGrantResult.Granted
+        val detail = checkOutput.take(120).ifBlank { "appops get sem confirmação de allow" }
+        return RestrictedSettingsGrantResult.Failed(detail)
     }
 
     suspend fun grantRestrictedSettingsToLauncherSync(targetLauncherPackage: String? = null): Boolean {
@@ -1573,5 +1648,15 @@ class CleanYourTvController(context: Context) {
         const val MODE_CUSTOM = "CUSTOM"
         private const val POST_DEBLOAT_SETTLE_MS = 1_500L
         private const val READ_TV_LISTINGS_PERMISSION = "android.permission.READ_TV_LISTINGS"
+
+        internal fun isExplicitAppOpAllowConfirmed(rawOutput: String?): Boolean {
+            val output = rawOutput?.trim().orEmpty()
+            if (output.isEmpty()) return false
+            val allowLineRegex = Regex("(?i)(?:^|[:\\s])allow\\s*;?\\s*$")
+            return output.lineSequence().any { line ->
+                val normalized = line.trim().trimEnd(';').trim()
+                normalized.equals("allow", ignoreCase = true) || allowLineRegex.containsMatchIn(normalized)
+            }
+        }
     }
 }

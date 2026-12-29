@@ -27,9 +27,9 @@ object AppearancePreferenceStore {
      * armazenados da PureG Launcher (`GOOGLE_TV`/`LIQUID_GLASS`/`NOTHING_OS`).
      */
     fun parseProfile(raw: String?): TvPureGProfile? = when (raw?.trim()?.uppercase(Locale.ROOT)) {
-        "MATERIAL", "GOOGLE_TV" -> TvPureGProfile.MATERIAL
-        "GLASS", "LIQUID_GLASS" -> TvPureGProfile.GLASS
-        "NOTHING", "NOTHING_OS" -> TvPureGProfile.NOTHING
+        "MATERIAL", "GOOGLE_TV", "MATERIAL_TONAL" -> TvPureGProfile.MATERIAL
+        "GLASS", "LIQUID_GLASS", "GLASS_CRISTAL" -> TvPureGProfile.GLASS
+        "NOTHING", "NOTHING_OS", "NOTHING_DOT" -> TvPureGProfile.NOTHING
         else -> null
     }
 
@@ -37,6 +37,12 @@ object AppearancePreferenceStore {
         "AUTO", "SYSTEM" -> TvDayNightMode.AUTO
         "DAY", "LIGHT" -> TvDayNightMode.DAY
         "NIGHT", "DARK" -> TvDayNightMode.NIGHT
+        else -> null
+    }
+
+    fun normalizeLauncherDayNightRaw(raw: String?): String? = when (raw?.trim()?.lowercase(Locale.ROOT)) {
+        "day" -> "day"
+        "night" -> "night"
         else -> null
     }
 

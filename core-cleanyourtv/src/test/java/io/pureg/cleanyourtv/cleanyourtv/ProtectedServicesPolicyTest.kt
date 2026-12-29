@@ -248,4 +248,42 @@ class ProtectedServicesPolicyTest {
         assertTrue(ProtectedServicesPolicy.isProtected("com.google.android.partnersetup", selfPkg))
         assertTrue(ProtectedServicesPolicy.isProtected("com.google.android.overlay.some.overlay", selfPkg))
     }
+
+    @Test
+    fun `inventario inclui protegidos apenas quando desativados e filtra pedidos de disable`() {
+        assertTrue(
+            ProtectedServicesPolicy.shouldIncludeInInventory(
+                isProtected = true,
+                isDisabled = true,
+            ),
+        )
+        assertFalse(
+            ProtectedServicesPolicy.shouldIncludeInInventory(
+                isProtected = true,
+                isDisabled = false,
+            ),
+        )
+        assertTrue(
+            ProtectedServicesPolicy.shouldIncludeInInventory(
+                isProtected = false,
+                isDisabled = false,
+            ),
+        )
+
+        val desired = mapOf(
+            "com.android.vending" to true,
+            "com.google.android.inputmethod.latin" to false,
+            "com.google.android.feedback" to true,
+        )
+        val filtered = ProtectedServicesPolicy.filterProtectedDisableRequests(desired) { pkg ->
+            ProtectedServicesPolicy.isProtected(pkg, selfPkg)
+        }
+        assertEquals(
+            mapOf(
+                "com.google.android.inputmethod.latin" to false,
+                "com.google.android.feedback" to true,
+            ),
+            filtered,
+        )
+    }
 }

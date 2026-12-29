@@ -20,6 +20,7 @@ import io.pureg.cleanyourtv.ui.theme.AppearancePreferenceStore
 import io.pureg.cleanyourtv.watchnext.WatchNextMapper
 import io.pureg.cleanyourtv.watchnext.WatchNextOrigin
 import kotlinx.coroutines.runBlocking
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Serviço Binder IPC exposto exclusivamente à PureG Launcher oficial
@@ -28,6 +29,16 @@ import kotlinx.coroutines.runBlocking
 class CleanYourTvBridgeService : Service() {
 
     private lateinit var controller: CleanYourTvController
+    private val activeBridgeCalls = AtomicInteger(0)
+
+    private inline fun <T> trackedBridgeCall(block: () -> T): T {
+        activeBridgeCalls.incrementAndGet()
+        return try {
+            block()
+        } finally {
+            activeBridgeCalls.decrementAndGet()
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -35,7 +46,7 @@ class CleanYourTvBridgeService : Service() {
     }
 
     override fun onDestroy() {
-        controller.releaseAdbConnection()
+        controller.releaseAdbConnectionIfIdle(activeBridgeCalls.get())
         super.onDestroy()
     }
 
@@ -65,7 +76,7 @@ class CleanYourTvBridgeService : Service() {
     }
 
     private val binder = object : ICleanYourTvBridge.Stub() {
-        override fun getStatus(hostLauncherPackage: String?): Bundle {
+        override fun getStatus(hostLauncherPackage: String?): Bundle = trackedBridgeCall {
             val callerPkg = enforceTrustedCaller(hostLauncherPackage)
             controller.setPreferredHostLauncherPackage(callerPkg)
             val launcherInfo = LauncherCompanionLocator.inspectLauncher(applicationContext, callerPkg)
@@ -75,7 +86,7 @@ class CleanYourTvBridgeService : Service() {
                 android.Manifest.permission.WRITE_SECURE_SETTINGS,
             ) == PackageManager.PERMISSION_GRANTED
 
-            return Bundle().apply {
+            Bundle().apply {
                 CleanYourTvBridgeStatusCodec.writeStatusFields(
                     adbStatus = adbStatus.name,
                     activeEndpoint = controller.adbEngine.activeEndpoint.value,
@@ -91,145 +102,168 @@ class CleanYourTvBridgeService : Service() {
             }
         }
 
-        override fun grantReadTvListings(hostLauncherPackage: String?): Boolean {
+        override fun grantReadTvListings(hostLauncherPackage: String?): Boolean = trackedBridgeCall {
             val callerPkg = enforceTrustedCaller(hostLauncherPackage)
-            return runBlocking {
+            runBlocking {
                 controller.grantReadTvListingsToLauncherSync(callerPkg)
             }
         }
 
-        override fun repairRecoveryHome(hostLauncherPackage: String?): Boolean {
+        override fun repairRecoveryHome(hostLauncherPackage: String?): Boolean = trackedBridgeCall {
             val callerPkg = enforceTrustedCaller(hostLauncherPackage)
-            return runBlocking {
+            runBlocking {
                 controller.repairGoogleTvRecoveryConflictSilently(callerPkg)
             }
         }
 
-        override fun queryWatchNext(includeAppChannels: Boolean, hostLauncherPackage: String?): Bundle {
-            val callerPkg = enforceTrustedCaller(hostLauncherPackage)
-            return runBlocking {
-                val engine = controller.adbEngine
-                var status = engine.status.value
-                if (status != AdbConnectionStatus.CONNECTED) {
-                    status = engine.connectAndAutoGrant(approvalWaitTimeoutMs = 2_000)
-                }
-                if (status != AdbConnectionStatus.CONNECTED) {
-                    return@runBlocking Bundle().apply {
-                        putString(CleanYourTvBridgeContract.KEY_ADB_STATUS, status.name)
+        override fun queryWatchNext(includeAppChannels: Boolean, hostLauncherPackage: String?): Bundle =
+            trackedBridgeCall {
+                val callerPkg = enforceTrustedCaller(hostLauncherPackage)
+                runBlocking {
+                    val engine = controller.adbEngine
+                    val startedAtNanos = System.nanoTime()
+                    var status = engine.status.value
+                    if (status != AdbConnectionStatus.CONNECTED) {
+                        status = engine.connectAndAutoGrant(
+                            approvalWaitTimeoutMs = CleanYourTvBridgeServerPolicy.INTERACTIVE_APPROVAL_WAIT_TIMEOUT_MS,
+                        )
+                    }
+                    if (status != AdbConnectionStatus.CONNECTED) {
+                        return@runBlocking Bundle().apply {
+                            putString(CleanYourTvBridgeContract.KEY_ADB_STATUS, status.name)
+                            putString(
+                                CleanYourTvBridgeContract.KEY_ADB_DIAGNOSTIC_SUMMARY,
+                                getString(R.string.companion_watch_next_adb_disconnected, status.name),
+                            )
+                            putString(CleanYourTvBridgeContract.KEY_WATCH_NEXT_JSON, "[]")
+                        }
+                    }
+
+                    val (wnOutput, wnError) = if (
+                        CleanYourTvBridgeServerPolicy.hasWatchNextBudget(startedAtNanos, System.nanoTime())
+                    ) {
+                        executeTvContentQueryWithFallback(
+                            engine = engine,
+                            uri = "content://android.media.tv/watch_next_program",
+                            primaryProjection = AdbContentQueryParser.WATCH_NEXT_PROJECTION,
+                            fallbackProjection = AdbContentQueryParser.WATCH_NEXT_MINIMAL_PROJECTION,
+                            budgetStartedAtNanos = startedAtNanos,
+                        )
+                    } else {
+                        "" to "watch_next_budget_exhausted"
+                    }
+                    val (chOutput, chError) = if (includeAppChannels) {
+                        if (CleanYourTvBridgeServerPolicy.hasWatchNextBudget(startedAtNanos, System.nanoTime())) {
+                            executeTvContentQueryWithFallback(
+                                engine = engine,
+                                uri = "content://android.media.tv/channel",
+                                primaryProjection = AdbContentQueryParser.CHANNEL_PROJECTION,
+                                fallbackProjection = null,
+                                budgetStartedAtNanos = startedAtNanos,
+                            )
+                        } else {
+                            "" to "channel_budget_exhausted"
+                        }
+                    } else {
+                        "" to null
+                    }
+                    val (prevOutput, prevError) = if (includeAppChannels) {
+                        if (CleanYourTvBridgeServerPolicy.hasWatchNextBudget(startedAtNanos, System.nanoTime())) {
+                            executeTvContentQueryWithFallback(
+                                engine = engine,
+                                uri = "content://android.media.tv/preview_program",
+                                primaryProjection = AdbContentQueryParser.PREVIEW_PROGRAM_PROJECTION,
+                                fallbackProjection = AdbContentQueryParser.PREVIEW_PROGRAM_MINIMAL_PROJECTION,
+                                budgetStartedAtNanos = startedAtNanos,
+                            )
+                        } else {
+                            "" to "preview_budget_exhausted"
+                        }
+                    } else {
+                        "" to null
+                    }
+
+                    val wnRows = AdbContentQueryParser.parseRows(wnOutput)
+                    val chRows = AdbContentQueryParser.parseRows(chOutput)
+                    val prevRows = AdbContentQueryParser.parseRows(prevOutput)
+                    val channelMap = AdbContentQueryParser.parseChannelMap(
+                        channelRows = chRows,
+                        selfPackage = callerPkg,
+                    )
+
+                    val wnItems = wnRows.mapNotNull { row ->
+                        AdbContentQueryParser.mapToProgramItem(
+                            context = applicationContext,
+                            row = row,
+                            origin = WatchNextOrigin.WATCH_NEXT_PROVIDER,
+                        )
+                    }.filterNot { it.packageName == callerPkg || it.packageName == packageName }
+
+                    val prevItems = prevRows.mapNotNull { row ->
+                        AdbContentQueryParser.mapToProgramItem(
+                            context = applicationContext,
+                            row = row,
+                            origin = WatchNextOrigin.PREVIEW_CHANNEL,
+                            channelMap = channelMap,
+                        )
+                    }.filterNot { it.packageName == callerPkg || it.packageName == packageName }
+
+                    val merged = (wnItems + prevItems).distinctBy { item ->
+                        "${item.packageName}|${item.title.lowercase()}|${item.episodeTitle.orEmpty().lowercase()}"
+                    }
+
+                    val noneLabel = getString(R.string.watch_next_diag_none)
+                    val wnPkgs = wnItems.map { it.packageName }.distinct().ifEmpty { listOf(noneLabel) }.joinToString(", ")
+                    val prevPkgs = prevItems.map { it.packageName }.distinct().ifEmpty { listOf(noneLabel) }.joinToString(", ")
+                    val errorSummary = listOfNotNull(
+                        wnError?.let { "watch_next: $it" },
+                        chError?.let { "channel: $it" },
+                        prevError?.let { "preview: $it" },
+                    ).takeIf { it.isNotEmpty() }?.joinToString("; ")
+                    val finalStatus = engine.status.value
+
+                    Bundle().apply {
+                        putString(CleanYourTvBridgeContract.KEY_ADB_STATUS, finalStatus.name)
+                        putString(
+                            CleanYourTvBridgeContract.KEY_WATCH_NEXT_JSON,
+                            WatchNextMapper.serializeItemsToJson(merged),
+                        )
                         putString(
                             CleanYourTvBridgeContract.KEY_ADB_DIAGNOSTIC_SUMMARY,
-                            getString(R.string.companion_watch_next_adb_disconnected, status.name),
+                            getString(
+                                R.string.companion_watch_next_adb_connected,
+                                finalStatus.name,
+                                wnRows.size,
+                                wnPkgs,
+                                prevRows.size,
+                                prevPkgs,
+                            ),
                         )
-                        putString(CleanYourTvBridgeContract.KEY_WATCH_NEXT_JSON, "[]")
+                        putString(CleanYourTvBridgeContract.KEY_ADB_ERROR_DETAILS, errorSummary)
+                        putInt(CleanYourTvBridgeContract.KEY_WATCH_NEXT_RAW_COUNT, wnRows.size)
+                        putInt(CleanYourTvBridgeContract.KEY_PREVIEW_RAW_COUNT, prevRows.size)
+                        putInt(CleanYourTvBridgeContract.KEY_CHANNEL_RAW_COUNT, chRows.size)
                     }
                 }
+            }
 
-                val (wnOutput, wnError) = executeTvContentQueryWithFallback(
-                    engine = engine,
-                    uri = "content://android.media.tv/watch_next_program",
-                    primaryProjection = AdbContentQueryParser.WATCH_NEXT_PROJECTION,
-                    fallbackProjection = AdbContentQueryParser.WATCH_NEXT_MINIMAL_PROJECTION,
-                )
-                val (chOutput, chError) = if (includeAppChannels) {
-                    executeTvContentQueryWithFallback(
-                        engine = engine,
-                        uri = "content://android.media.tv/channel",
-                        primaryProjection = AdbContentQueryParser.CHANNEL_PROJECTION,
-                        fallbackProjection = null,
+        override fun pinDefaultHome(hostLauncherPackage: String?, activityComponent: String?): Boolean =
+            trackedBridgeCall {
+                val callerPkg = enforceTrustedCaller(hostLauncherPackage)
+                runBlocking {
+                    controller.pinPureGAsHomeLauncherSync(
+                        targetLauncherPackage = callerPkg,
+                        explicitComponent = activityComponent,
                     )
-                } else {
-                    "" to null
-                }
-                val (prevOutput, prevError) = if (includeAppChannels) {
-                    executeTvContentQueryWithFallback(
-                        engine = engine,
-                        uri = "content://android.media.tv/preview_program",
-                        primaryProjection = AdbContentQueryParser.PREVIEW_PROGRAM_PROJECTION,
-                        fallbackProjection = AdbContentQueryParser.PREVIEW_PROGRAM_MINIMAL_PROJECTION,
-                    )
-                } else {
-                    "" to null
-                }
-
-                val wnRows = AdbContentQueryParser.parseRows(wnOutput)
-                val chRows = AdbContentQueryParser.parseRows(chOutput)
-                val prevRows = AdbContentQueryParser.parseRows(prevOutput)
-                val channelMap = AdbContentQueryParser.parseChannelMap(
-                    channelRows = chRows,
-                    selfPackage = callerPkg,
-                )
-
-                val wnItems = wnRows.mapNotNull { row ->
-                    AdbContentQueryParser.mapToProgramItem(
-                        context = applicationContext,
-                        row = row,
-                        origin = WatchNextOrigin.WATCH_NEXT_PROVIDER,
-                    )
-                }.filterNot { it.packageName == callerPkg || it.packageName == packageName }
-
-                val prevItems = prevRows.mapNotNull { row ->
-                    AdbContentQueryParser.mapToProgramItem(
-                        context = applicationContext,
-                        row = row,
-                        origin = WatchNextOrigin.PREVIEW_CHANNEL,
-                        channelMap = channelMap,
-                    )
-                }.filterNot { it.packageName == callerPkg || it.packageName == packageName }
-
-                val merged = (wnItems + prevItems).distinctBy { item ->
-                    "${item.packageName}|${item.title.lowercase()}|${item.episodeTitle.orEmpty().lowercase()}"
-                }
-
-                val noneLabel = getString(R.string.watch_next_diag_none)
-                val wnPkgs = wnItems.map { it.packageName }.distinct().ifEmpty { listOf(noneLabel) }.joinToString(", ")
-                val prevPkgs = prevItems.map { it.packageName }.distinct().ifEmpty { listOf(noneLabel) }.joinToString(", ")
-                val errorSummary = listOfNotNull(
-                    wnError?.let { "watch_next: $it" },
-                    chError?.let { "channel: $it" },
-                    prevError?.let { "preview: $it" },
-                ).takeIf { it.isNotEmpty() }?.joinToString("; ")
-
-                Bundle().apply {
-                    putString(CleanYourTvBridgeContract.KEY_ADB_STATUS, status.name)
-                    putString(
-                        CleanYourTvBridgeContract.KEY_WATCH_NEXT_JSON,
-                        WatchNextMapper.serializeItemsToJson(merged),
-                    )
-                    putString(
-                        CleanYourTvBridgeContract.KEY_ADB_DIAGNOSTIC_SUMMARY,
-                        getString(
-                            R.string.companion_watch_next_adb_connected,
-                            status.name,
-                            wnRows.size,
-                            wnPkgs,
-                            prevRows.size,
-                            prevPkgs,
-                        ),
-                    )
-                    putString(CleanYourTvBridgeContract.KEY_ADB_ERROR_DETAILS, errorSummary)
-                    putInt(CleanYourTvBridgeContract.KEY_WATCH_NEXT_RAW_COUNT, wnRows.size)
-                    putInt(CleanYourTvBridgeContract.KEY_PREVIEW_RAW_COUNT, prevRows.size)
-                    putInt(CleanYourTvBridgeContract.KEY_CHANNEL_RAW_COUNT, chRows.size)
                 }
             }
-        }
-
-        override fun pinDefaultHome(hostLauncherPackage: String?, activityComponent: String?): Boolean {
-            val callerPkg = enforceTrustedCaller(hostLauncherPackage)
-            return runBlocking {
-                controller.pinPureGAsHomeLauncherSync(
-                    targetLauncherPackage = callerPkg,
-                    explicitComponent = activityComponent,
-                )
-            }
-        }
 
         override fun restoreStockLauncher(
             hostLauncherPackage: String?,
             reenableDisabledPackages: Boolean,
-        ): Boolean {
+        ): Boolean = trackedBridgeCall {
             val callerPkg = enforceTrustedCaller(hostLauncherPackage)
-            return runBlocking {
+            runBlocking {
                 controller.restoreStockLauncherSync(
                     reactivateAll = reenableDisabledPackages,
                     targetLauncherPackage = callerPkg,
@@ -241,18 +275,18 @@ class CleanYourTvBridgeService : Service() {
             hostLauncherPackage: String?,
             profileName: String?,
             dayNightMode: String?,
-        ): Boolean {
+        ): Boolean = trackedBridgeCall {
             enforceTrustedCaller(hostLauncherPackage)
             val current = AppearancePreferenceStore.load(applicationContext)
             val nextProfile = AppearancePreferenceStore.parseProfile(profileName) ?: current.first
             val nextDayNight = AppearancePreferenceStore.parseDayNight(dayNightMode) ?: current.second
             AppearancePreferenceStore.save(applicationContext, nextProfile, nextDayNight)
-            return true
+            true
         }
 
-        override fun grantRestrictedSettings(hostLauncherPackage: String?): Boolean {
+        override fun grantRestrictedSettings(hostLauncherPackage: String?): Boolean = trackedBridgeCall {
             val callerPkg = enforceTrustedCaller(hostLauncherPackage)
-            return runBlocking {
+            runBlocking {
                 controller.grantRestrictedSettingsToLauncherSync(callerPkg)
             }
         }
@@ -263,18 +297,22 @@ class CleanYourTvBridgeService : Service() {
         uri: String,
         primaryProjection: String,
         fallbackProjection: String?,
+        budgetStartedAtNanos: Long,
     ): Pair<String, String?> {
-        val primaryResult = engine.executeWhitelisted(
+        val primaryResult = engine.executeReadOnlyWhitelisted(
             AdbCommandWhitelist.AllowedAdbCommand.ContentQueryTv(uri = uri, projection = primaryProjection),
         )
         val primaryText = primaryResult.getOrElse { err ->
             return "" to (err.message ?: err::class.simpleName ?: "ADB error")
         }
         val primaryError = AdbContentQueryParser.extractProviderError(primaryText)
-        if (primaryError == null || fallbackProjection == null) {
+        if (primaryError == null ||
+            fallbackProjection == null ||
+            !CleanYourTvBridgeServerPolicy.hasWatchNextBudget(budgetStartedAtNanos, System.nanoTime())
+        ) {
             return primaryText to primaryError
         }
-        val fallbackResult = engine.executeWhitelisted(
+        val fallbackResult = engine.executeReadOnlyWhitelisted(
             AdbCommandWhitelist.AllowedAdbCommand.ContentQueryTv(uri = uri, projection = fallbackProjection),
         )
         val fallbackText = fallbackResult.getOrElse { err ->

@@ -6,6 +6,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -29,6 +30,12 @@ class GitHubUpdaterController(context: Context) {
 
     @Volatile
     private var downloadJob: Job? = null
+
+    @Volatile
+    private var activeDownloadPartFile: File? = null
+
+    @Volatile
+    private var activeDownloadDestFile: File? = null
 
     private val _uiState = MutableStateFlow(
         GitHubUpdaterUiState(
@@ -178,6 +185,18 @@ class GitHubUpdaterController(context: Context) {
             }
             return
         }
+        val preflightError = preflightDownloadError(release.apkAsset)
+        if (preflightError != null) {
+            _uiState.update {
+                it.copy(
+                    phase = UpdatePhase.ERROR,
+                    downloadedApkPath = null,
+                    errorKind = preflightError,
+                    errorDetail = "SHA-256 em falta ou inválido",
+                )
+            }
+            return
+        }
         downloadJob = scope.launch {
             _uiState.update {
                 it.copy(
@@ -193,85 +212,86 @@ class GitHubUpdaterController(context: Context) {
             }
 
             val destFile = File(updatesCacheDir, "pureg-update-${release.apkAsset.name.substringAfterLast('/')}")
-            when (
-                val res = client.downloadAsset(
-                    asset = release.apkAsset,
-                    token = null,
-                    destFile = destFile,
-                    onProgress = { progress ->
+            val partFile = GitHubReleaseClient.createAttemptPartFile(destFile)
+            activeDownloadPartFile = partFile
+            activeDownloadDestFile = destFile
+            try {
+                when (
+                    val res = client.downloadAsset(
+                        asset = release.apkAsset,
+                        token = null,
+                        destFile = destFile,
+                        onProgress = { progress ->
+                            _uiState.update {
+                                it.copy(
+                                    downloadProgressPercent = progress.percent,
+                                    downloadedBytes = progress.downloadedBytes,
+                                    totalBytes = progress.totalBytes,
+                                    downloadSpeedBytesPerSec = progress.speedBytesPerSec,
+                                )
+                            }
+                        },
+                        onVerifyingSha256 = {
+                            _uiState.update {
+                                it.copy(
+                                    phase = UpdatePhase.VERIFYING_SHA256,
+                                    downloadProgressPercent = 100,
+                                    downloadSpeedBytesPerSec = 0L,
+                                )
+                            }
+                        },
+                        partFile = partFile,
+                    )
+                ) {
+                    is GitHubReleaseClient.AssetDownloadResult.Failure -> {
                         _uiState.update {
                             it.copy(
-                                downloadProgressPercent = progress.percent,
-                                downloadedBytes = progress.downloadedBytes,
-                                totalBytes = progress.totalBytes,
-                                downloadSpeedBytesPerSec = progress.speedBytesPerSec,
+                                phase = UpdatePhase.ERROR,
+                                downloadSpeedBytesPerSec = 0L,
+                                errorKind = res.errorKind,
+                                errorDetail = res.detail,
                             )
                         }
-                    },
-                    onVerifyingSha256 = {
+                    }
+                    is GitHubReleaseClient.AssetDownloadResult.Success -> {
+                        val canInstall = ApkSelfInstaller.canRequestPackageInstalls(appContext)
                         _uiState.update {
                             it.copy(
-                                phase = UpdatePhase.VERIFYING_SHA256,
+                                phase = UpdatePhase.READY_TO_INSTALL,
                                 downloadProgressPercent = 100,
                                 downloadSpeedBytesPerSec = 0L,
+                                downloadedApkPath = res.file.absolutePath,
+                                canRequestPackageInstalls = canInstall,
+                                errorKind = null,
+                                errorDetail = null,
                             )
                         }
-                    },
-                )
-            ) {
-                is GitHubReleaseClient.AssetDownloadResult.Failure -> {
-                    _uiState.update {
-                        it.copy(
-                            phase = UpdatePhase.ERROR,
-                            downloadSpeedBytesPerSec = 0L,
-                            errorKind = res.errorKind,
-                            errorDetail = res.detail,
-                        )
+                        if (canInstall) {
+                            launchInstallerInternal(res.file)
+                        }
                     }
                 }
-                is GitHubReleaseClient.AssetDownloadResult.Success -> {
-                    val canInstall = ApkSelfInstaller.canRequestPackageInstalls(appContext)
-                    _uiState.update {
-                        it.copy(
-                            phase = UpdatePhase.READY_TO_INSTALL,
-                            downloadProgressPercent = 100,
-                            downloadSpeedBytesPerSec = 0L,
-                            downloadedApkPath = res.file.absolutePath,
-                            canRequestPackageInstalls = canInstall,
-                            errorKind = null,
-                            errorDetail = null,
-                        )
-                    }
-                    if (canInstall) {
-                        launchInstallerInternal(res.file)
-                    }
+            } finally {
+                if (activeDownloadPartFile == partFile) {
+                    activeDownloadPartFile = null
+                }
+                if (activeDownloadDestFile == destFile) {
+                    activeDownloadDestFile = null
                 }
             }
         }
     }
 
     fun cancelDownload() {
-        downloadJob?.cancel()
+        val activeJob = downloadJob
+        client.cancelActiveDownload()
+        activeJob?.cancel()
         downloadJob = null
-        _uiState.update { state ->
-            val canUpdate = state.latestRelease?.let {
-                GitHubVersionComparator.canOfferDownload(state.currentVersionName, it.tagName)
-            } == true
-            val nextPhase = when {
-                canUpdate -> UpdatePhase.UPDATE_AVAILABLE
-                state.latestRelease != null -> UpdatePhase.UP_TO_DATE
-                else -> UpdatePhase.IDLE
-            }
-            state.copy(
-                phase = nextPhase,
-                downloadProgressPercent = 0,
-                downloadedBytes = 0L,
-                downloadSpeedBytesPerSec = 0L,
-                errorKind = null,
-                errorDetail = null,
-            )
+        _uiState.update { state -> stateAfterCancel(state) }
+        scope.launch {
+            runCatching { activeJob?.cancelAndJoin() }
+            cleanupStaleCacheNow()
         }
-        cleanupStaleCache()
     }
 
     fun installDownloadedApk() {
@@ -329,13 +349,74 @@ class GitHubUpdaterController(context: Context) {
 
     private fun cleanupStaleCache() {
         scope.launch {
-            runCatching {
-                updatesCacheDir.listFiles()?.forEach { file ->
-                    if (file.isFile && (file.name.endsWith(".apk") || file.name.endsWith(".part"))) {
-                        file.delete()
-                    }
+            cleanupStaleCacheNow()
+        }
+    }
+
+    private fun cleanupStaleCacheNow() {
+        runCatching {
+            val state = _uiState.value
+            val activePart = activeDownloadPartFile
+            val activeDest = activeDownloadDestFile
+            val hasActiveDownload = downloadJob?.isActive == true
+            updatesCacheDir.listFiles()?.forEach { file ->
+                if (!file.isFile) return@forEach
+                if (!file.name.endsWith(".apk") && !file.name.endsWith(".part")) return@forEach
+                if (shouldPreserveCacheFile(
+                        file = file,
+                        activePart = activePart,
+                        activeDest = activeDest,
+                        downloadedApkPath = state.downloadedApkPath,
+                        hasActiveDownload = hasActiveDownload,
+                    )
+                ) {
+                    return@forEach
                 }
+                file.delete()
             }
+        }
+    }
+
+    internal companion object {
+        internal fun preflightDownloadError(asset: GitHubReleaseAsset): UpdaterErrorKind? {
+            return if (GitHubReleaseClient.isValidSha256Hex(asset.expectedSha256)) {
+                null
+            } else {
+                UpdaterErrorKind.SHA256_MISSING
+            }
+        }
+
+        internal fun stateAfterCancel(state: GitHubUpdaterUiState): GitHubUpdaterUiState {
+            val canUpdate = state.latestRelease?.let {
+                GitHubVersionComparator.canOfferDownload(state.currentVersionName, it.tagName)
+            } == true
+            val nextPhase = when {
+                canUpdate -> UpdatePhase.UPDATE_AVAILABLE
+                state.latestRelease != null -> UpdatePhase.UP_TO_DATE
+                else -> UpdatePhase.IDLE
+            }
+            return state.copy(
+                phase = nextPhase,
+                downloadProgressPercent = 0,
+                downloadedBytes = 0L,
+                totalBytes = 0L,
+                downloadSpeedBytesPerSec = 0L,
+                downloadedApkPath = null,
+                errorKind = null,
+                errorDetail = null,
+            )
+        }
+
+        internal fun shouldPreserveCacheFile(
+            file: File,
+            activePart: File?,
+            activeDest: File?,
+            downloadedApkPath: String?,
+            hasActiveDownload: Boolean,
+        ): Boolean {
+            if (hasActiveDownload && (file == activePart || file == activeDest)) return true
+            val path = downloadedApkPath ?: return false
+            return file.absolutePath == File(path).absolutePath
         }
     }
 }

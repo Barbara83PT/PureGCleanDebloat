@@ -11,6 +11,7 @@ import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import java.util.Locale
 
 /**
  * Cliente HTTP para a API de Releases do GitHub, com suporte seguro para repositórios privados,
@@ -234,21 +235,34 @@ class GitHubReleaseClient {
         val speedBytesPerSec: Long,
     )
 
+    @Volatile
+    private var activeDownloadConnection: HttpURLConnection? = null
+
+    fun cancelActiveDownload() {
+        runCatching { activeDownloadConnection?.disconnect() }
+    }
+
     suspend fun downloadAsset(
         asset: GitHubReleaseAsset,
         token: String?,
         destFile: File,
         onProgress: (DownloadProgress) -> Unit,
         onVerifyingSha256: () -> Unit = {},
+        partFile: File? = null,
     ): AssetDownloadResult = withContext(Dispatchers.IO) {
         if (!asset.apiUrl.startsWith("https://")) {
             return@withContext AssetDownloadResult.Failure(UpdaterErrorKind.NETWORK_OR_IO)
         }
+        if (!isValidSha256Hex(asset.expectedSha256)) {
+            return@withContext AssetDownloadResult.Failure(
+                UpdaterErrorKind.SHA256_MISSING,
+                detail = "SHA-256 em falta ou inválido",
+            )
+        }
 
         val cleanedToken = sanitizeOptionalToken(token)
-        val partFile = File(destFile.parentFile, "${destFile.name}.part")
-        destFile.parentFile?.mkdirs()
-        partFile.delete()
+        val attemptPartFile = partFile ?: createAttemptPartFile(destFile)
+        attemptPartFile.parentFile?.mkdirs()
 
         runCatching {
             var currentUrl = asset.apiUrl
@@ -287,12 +301,12 @@ class GitHubReleaseClient {
                             conn.disconnect()
                         }
                         if (!location.startsWith("https://")) {
+                            attemptPartFile.delete()
                             return@runCatching AssetDownloadResult.Failure(
                                 UpdaterErrorKind.NETWORK_OR_IO,
                                 detail = "HTTP $code redirect",
                             )
                         }
-                        // Nunca reenviar Authorization para o URL assinado da CDN após redirecionamento
                         sendAuthHeader = false
                         currentUrl = location
                         continue
@@ -303,26 +317,34 @@ class GitHubReleaseClient {
                 }
 
                 val conn = activeConnection
-                    ?: return@runCatching AssetDownloadResult.Failure(
+                if (conn == null) {
+                    attemptPartFile.delete()
+                    return@runCatching AssetDownloadResult.Failure(
                         UpdaterErrorKind.NETWORK_OR_IO,
                         detail = "TooManyRedirects",
                     )
+                }
 
                 val status = conn.responseCode
                 when {
-                    status == 401 || status == 403 ->
+                    status == 401 || status == 403 -> {
+                        attemptPartFile.delete()
                         return@runCatching AssetDownloadResult.Failure(
                             UpdaterErrorKind.MISSING_TOKEN_OR_UNAUTHORIZED,
                             detail = "HTTP $status",
                         )
-                    status !in 200..299 ->
+                    }
+                    status !in 200..299 -> {
+                        attemptPartFile.delete()
                         return@runCatching AssetDownloadResult.Failure(
                             UpdaterErrorKind.NETWORK_OR_IO,
                             detail = "HTTP $status",
                         )
+                    }
                 }
 
-                val contentLength = conn.contentLengthLong.takeIf { it > 0 } ?: asset.sizeBytes
+                val httpContentLength = conn.contentLengthLong
+                val contentLength = httpContentLength.takeIf { it > 0 } ?: asset.sizeBytes
                 val digest = MessageDigest.getInstance("SHA-256")
                 var bytesCopied = 0L
                 var lastReportedPercent = -1
@@ -330,9 +352,10 @@ class GitHubReleaseClient {
                 var lastSampleBytes = 0L
                 var smoothedSpeedBytesPerSec = 0L
                 val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                activeDownloadConnection = conn
 
                 conn.inputStream.use { input ->
-                    FileOutputStream(partFile).use { output ->
+                    FileOutputStream(attemptPartFile).use { output ->
                         while (true) {
                             currentCoroutineContext().ensureActive()
                             val read = input.read(buffer)
@@ -376,27 +399,46 @@ class GitHubReleaseClient {
 
                 currentCoroutineContext().ensureActive()
                 if (bytesCopied <= 0L) {
-                    partFile.delete()
+                    attemptPartFile.delete()
                     return@runCatching AssetDownloadResult.Failure(
                         UpdaterErrorKind.NETWORK_OR_IO,
                         detail = "EmptyBody",
                     )
                 }
+                if (!isDownloadSizeComplete(
+                        bytesCopied = bytesCopied,
+                        httpContentLength = httpContentLength,
+                        expectedAssetSizeBytes = asset.sizeBytes,
+                    )
+                ) {
+                    attemptPartFile.delete()
+                    return@runCatching AssetDownloadResult.Failure(
+                        UpdaterErrorKind.NETWORK_OR_IO,
+                        detail = "TruncatedDownload",
+                    )
+                }
 
                 onVerifyingSha256()
                 val actualSha256 = digest.digest().joinToString("") { "%02x".format(it) }
-                val expectedSha = asset.expectedSha256?.lowercase()
-                if (expectedSha != null && actualSha256 != expectedSha) {
-                    partFile.delete()
+                val expectedSha = normalizeExpectedSha256(asset.expectedSha256)
+                if (expectedSha == null) {
+                    attemptPartFile.delete()
+                    return@runCatching AssetDownloadResult.Failure(
+                        UpdaterErrorKind.SHA256_MISSING,
+                        detail = "SHA-256 em falta ou inválido",
+                    )
+                }
+                if (actualSha256 != expectedSha) {
+                    attemptPartFile.delete()
                     return@runCatching AssetDownloadResult.Failure(UpdaterErrorKind.SHA256_MISMATCH)
                 }
 
                 if (destFile.exists()) {
                     destFile.delete()
                 }
-                if (!partFile.renameTo(destFile)) {
-                    partFile.copyTo(destFile, overwrite = true)
-                    partFile.delete()
+                if (!attemptPartFile.renameTo(destFile)) {
+                    attemptPartFile.copyTo(destFile, overwrite = true)
+                    attemptPartFile.delete()
                 }
                 onProgress(
                     DownloadProgress(
@@ -408,10 +450,13 @@ class GitHubReleaseClient {
                 )
                 AssetDownloadResult.Success(file = destFile, sha256Hex = actualSha256)
             } finally {
+                if (activeDownloadConnection === activeConnection) {
+                    activeDownloadConnection = null
+                }
                 activeConnection?.disconnect()
             }
         }.getOrElse { exc ->
-            partFile.delete()
+            attemptPartFile.delete()
             if (exc is CancellationException) throw exc
             AssetDownloadResult.Failure(
                 UpdaterErrorKind.NETWORK_OR_IO,
@@ -447,5 +492,29 @@ class GitHubReleaseClient {
         private const val MAX_REDIRECTS = 4
         private const val PROGRESS_REPORT_INTERVAL_NS = 250_000_000L
         private const val SPEED_SAMPLE_MIN_NS = 200_000_000L
+        private val SHA256_HEX_REGEX = Regex("^[0-9a-f]{64}$")
+
+        internal fun normalizeExpectedSha256(raw: String?): String? {
+            val normalized = raw?.trim()?.lowercase(Locale.ROOT) ?: return null
+            return normalized.takeIf { SHA256_HEX_REGEX.matches(it) }
+        }
+
+        internal fun isValidSha256Hex(raw: String?): Boolean = normalizeExpectedSha256(raw) != null
+
+        internal fun createAttemptPartFile(destFile: File): File {
+            destFile.parentFile?.mkdirs()
+            return File.createTempFile("${destFile.name}.", ".part", destFile.parentFile)
+        }
+
+        internal fun isDownloadSizeComplete(
+            bytesCopied: Long,
+            httpContentLength: Long,
+            expectedAssetSizeBytes: Long,
+        ): Boolean {
+            if (bytesCopied <= 0L) return false
+            if (httpContentLength > 0L && bytesCopied != httpContentLength) return false
+            if (expectedAssetSizeBytes > 0L && bytesCopied != expectedAssetSizeBytes) return false
+            return true
+        }
     }
 }

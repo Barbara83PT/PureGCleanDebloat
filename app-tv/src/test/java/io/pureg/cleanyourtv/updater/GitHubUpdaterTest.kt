@@ -4,9 +4,11 @@ import io.pureg.cleanyourtv.ui.CompanionUpdatesPolicy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 class GitHubUpdaterTest {
 
@@ -281,5 +283,132 @@ class GitHubUpdaterTest {
         assertNotNull(parsed)
         assertEquals("v0.0.2", parsed!!.tagName)
         assertEquals("PureGCleanDebloat-TV.apk", parsed.apkAsset.name)
+    }
+
+    @Test
+    fun `validacao estrita de SHA-256 rejeita ausente vazio e formato invalido`() {
+        val valid = "a".repeat(64)
+        assertTrue(GitHubReleaseClient.isValidSha256Hex(valid))
+        assertTrue(GitHubReleaseClient.isValidSha256Hex("A".repeat(64)))
+        assertEquals(valid, GitHubReleaseClient.normalizeExpectedSha256("  ${"A".repeat(64)}  "))
+        assertFalse(GitHubReleaseClient.isValidSha256Hex(null))
+        assertFalse(GitHubReleaseClient.isValidSha256Hex(""))
+        assertFalse(GitHubReleaseClient.isValidSha256Hex("   "))
+        assertFalse(GitHubReleaseClient.isValidSha256Hex("a".repeat(63)))
+        assertFalse(GitHubReleaseClient.isValidSha256Hex("z".repeat(64)))
+    }
+
+    @Test
+    fun `validacao de tamanho rejeita corpo vazio truncado ou maior que o esperado`() {
+        assertFalse(GitHubReleaseClient.isDownloadSizeComplete(0L, 100L, 100L))
+        assertFalse(GitHubReleaseClient.isDownloadSizeComplete(99L, 100L, 100L))
+        assertFalse(GitHubReleaseClient.isDownloadSizeComplete(101L, 100L, 100L))
+        assertFalse(GitHubReleaseClient.isDownloadSizeComplete(100L, 100L, 101L))
+        assertTrue(GitHubReleaseClient.isDownloadSizeComplete(100L, 100L, 100L))
+        assertTrue(GitHubReleaseClient.isDownloadSizeComplete(100L, -1L, 100L))
+        assertTrue(GitHubReleaseClient.isDownloadSizeComplete(100L, -1L, 0L))
+    }
+
+    @Test
+    fun `part temporario e unico por tentativa e limpeza preserva ficheiro ativo`() {
+        val dir = File.createTempFile("pureg-updater-test", "").apply {
+            delete()
+            mkdirs()
+        }
+        try {
+            val dest = File(dir, "pureg-update-app.apk")
+            val first = GitHubReleaseClient.createAttemptPartFile(dest)
+            val second = GitHubReleaseClient.createAttemptPartFile(dest)
+            assertNotEquals(first.name, second.name)
+            assertTrue(first.name.startsWith("${dest.name}."))
+            assertTrue(first.name.endsWith(".part"))
+            assertTrue(first.exists())
+            assertTrue(second.exists())
+
+            assertTrue(
+                GitHubUpdaterController.shouldPreserveCacheFile(
+                    file = first,
+                    activePart = first,
+                    activeDest = dest,
+                    downloadedApkPath = null,
+                    hasActiveDownload = true,
+                ),
+            )
+            assertFalse(
+                GitHubUpdaterController.shouldPreserveCacheFile(
+                    file = second,
+                    activePart = first,
+                    activeDest = dest,
+                    downloadedApkPath = null,
+                    hasActiveDownload = true,
+                ),
+            )
+            assertTrue(
+                GitHubUpdaterController.shouldPreserveCacheFile(
+                    file = dest,
+                    activePart = null,
+                    activeDest = null,
+                    downloadedApkPath = dest.absolutePath,
+                    hasActiveDownload = false,
+                ),
+            )
+            first.delete()
+            second.delete()
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `preflight bloqueia descarga sem SHA valido e cancelamento limpa caminho descarregado`() {
+        fun sampleAsset(sha: String?): GitHubReleaseAsset = GitHubReleaseAsset(
+            name = "PureGCleanDebloat-TV.apk",
+            apiUrl = "https://api.github.com/repos/Barbara83PT/PureGCleanDebloat/releases/assets/1",
+            sizeBytes = 8_000_000L,
+            contentType = "application/vnd.android.package-archive",
+            expectedSha256 = sha,
+        )
+
+        assertEquals(
+            UpdaterErrorKind.SHA256_MISSING,
+            GitHubUpdaterController.preflightDownloadError(sampleAsset(null)),
+        )
+        assertEquals(
+            UpdaterErrorKind.SHA256_MISSING,
+            GitHubUpdaterController.preflightDownloadError(sampleAsset("inválido")),
+        )
+        assertNull(GitHubUpdaterController.preflightDownloadError(sampleAsset("a".repeat(64))))
+
+        val downloading = GitHubUpdaterUiState(
+            currentVersionName = "0.1.5",
+            repositorySlug = "Barbara83PT/PureGCleanDebloat",
+            phase = UpdatePhase.DOWNLOADING,
+            downloadedApkPath = "/tmp/pureg.apk",
+            downloadProgressPercent = 42,
+            totalBytes = 8_000_000L,
+        )
+        val cancelled = GitHubUpdaterController.stateAfterCancel(downloading)
+        assertEquals(UpdatePhase.IDLE, cancelled.phase)
+        assertNull(cancelled.downloadedApkPath)
+        assertEquals(0, cancelled.downloadProgressPercent)
+        assertEquals(0L, cancelled.totalBytes)
+    }
+
+    @Test
+    fun `badge SHA-256 rejeita hash com formato invalido`() {
+        val release = GitHubReleaseInfo(
+            tagName = "v0.1.5",
+            releaseName = "Release v0.1.5",
+            publishedAt = "2026-12-28T10:00:00Z",
+            notes = "Correções",
+            apkAsset = GitHubReleaseAsset(
+                name = "PureGCleanDebloat-TV.apk",
+                apiUrl = "https://api.github.com/repos/Barbara83PT/PureGCleanDebloat/releases/assets/1",
+                sizeBytes = 8_000_000L,
+                contentType = "application/vnd.android.package-archive",
+                expectedSha256 = "z".repeat(64),
+            ),
+        )
+        assertFalse(CompanionUpdatesPolicy.hasPublishedSha256(release))
     }
 }

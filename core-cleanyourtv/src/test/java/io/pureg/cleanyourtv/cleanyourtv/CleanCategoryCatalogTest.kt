@@ -199,6 +199,52 @@ class CleanCategoryCatalogTest {
     }
 
     @Test
+    fun `protegidos desativados aparecem apenas na aba Desativadas e sao selecionaveis para reativar`() {
+        val items = listOf(
+            sampleItem("com.android.vending", isDisabled = true, isSafe = true, isHard = true),
+            sampleItem("com.google.android.inputmethod.latin", isDisabled = true),
+            sampleItem("com.google.android.gms", isDisabled = false, isSafe = true, isHard = true),
+            sampleItem("com.google.android.feedback", isDisabled = false, isSafe = true),
+        )
+
+        for (preset in listOf(
+            CleanPresetMode.RECOMMENDED_SAFE,
+            CleanPresetMode.MAXIMUM_ADVANCED,
+            CleanPresetMode.STREAMING,
+            CleanPresetMode.UNLISTED_DANGER,
+        )) {
+            val visible = CleanCategoryCatalog.groupPackages(items, preset)
+                .flatMap { it.items }
+                .map { it.packageName }
+                .toSet()
+            assertFalse("com.android.vending" in visible)
+            assertFalse("com.google.android.inputmethod.latin" in visible)
+            assertFalse("com.google.android.gms" in visible)
+        }
+
+        val disabledVisible = CleanCategoryCatalog.groupPackages(items, CleanPresetMode.DISABLED)
+            .flatMap { it.items }
+            .map { it.packageName }
+            .toSet()
+        assertEquals(
+            setOf("com.android.vending", "com.google.android.inputmethod.latin"),
+            disabledVisible,
+        )
+        assertEquals(
+            disabledVisible,
+            CleanCategoryCatalog.defaultSelection(items, CleanPresetMode.DISABLED),
+        )
+        assertFalse(
+            CleanCategoryCatalog.requiresDangerConfirmation(
+                preset = CleanPresetMode.DISABLED,
+                items = items,
+                selectedPackages = disabledVisible,
+            ),
+        )
+        assertEquals(2, CleanCategoryCatalog.countActualDisabled(items))
+    }
+
+    @Test
     fun `resolveFriendlyName nunca repete o packageName no titulo`() {
         val pkg = "com.google.android.feedback"
         assertEquals("Google Feedback", CleanCategoryCatalog.resolveFriendlyName(null, pkg))

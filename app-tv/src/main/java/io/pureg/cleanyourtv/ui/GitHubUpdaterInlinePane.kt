@@ -69,6 +69,7 @@ import io.pureg.cleanyourtv.ui.components.verticalFadingEdges
 import io.pureg.cleanyourtv.ui.theme.LocalPureGVisualScheme
 import io.pureg.cleanyourtv.ui.theme.LocalUltraLightMode
 import io.pureg.cleanyourtv.ui.theme.TvFocusDefaults
+import io.pureg.cleanyourtv.updater.GitHubReleaseClient
 import io.pureg.cleanyourtv.updater.GitHubReleaseInfo
 import io.pureg.cleanyourtv.updater.GitHubUpdaterController
 import io.pureg.cleanyourtv.updater.GitHubUpdaterUiState
@@ -103,7 +104,7 @@ internal object CompanionUpdatesPolicy {
     }
 
     fun hasPublishedSha256(release: GitHubReleaseInfo?): Boolean =
-        !release?.apkAsset?.expectedSha256.isNullOrBlank()
+        GitHubReleaseClient.isValidSha256Hex(release?.apkAsset?.expectedSha256)
 
     fun formatVersionTag(raw: String): String {
         val trimmed = raw.trim()
@@ -551,7 +552,9 @@ private fun InlineUpdaterUnifiedActionCard(
         UpdatePhase.VERIFYING_SHA256 -> 2
         UpdatePhase.READY_TO_INSTALL -> 3
         UpdatePhase.ERROR -> when (state.errorKind) {
-            UpdaterErrorKind.SHA256_MISMATCH -> 2
+            UpdaterErrorKind.SHA256_MISMATCH,
+            UpdaterErrorKind.SHA256_MISSING,
+            -> 2
             UpdaterErrorKind.INSTALLER_ERROR,
             UpdaterErrorKind.UNKNOWN_SOURCES_SETTINGS_UNAVAILABLE,
             -> 3
@@ -582,7 +585,9 @@ private fun InlineUpdaterUnifiedActionCard(
         UpdaterErrorKind.REPO_ACCESS_DENIED -> stringResource(CoreR.string.updater_error_repo_access)
         UpdaterErrorKind.INVALID_REPO -> stringResource(CoreR.string.updater_error_invalid_repo)
         UpdaterErrorKind.NO_COMPATIBLE_ASSET -> stringResource(CoreR.string.updater_error_no_asset)
-        UpdaterErrorKind.SHA256_MISMATCH -> stringResource(CoreR.string.updater_error_sha256)
+        UpdaterErrorKind.SHA256_MISMATCH,
+        UpdaterErrorKind.SHA256_MISSING,
+        -> stringResource(CoreR.string.updater_error_sha256)
         UpdaterErrorKind.NETWORK_OR_IO -> stringResource(CoreR.string.updater_error_network)
         UpdaterErrorKind.INSTALLER_ERROR -> stringResource(CoreR.string.updater_error_installer)
         UpdaterErrorKind.UNKNOWN_SOURCES_SETTINGS_UNAVAILABLE ->

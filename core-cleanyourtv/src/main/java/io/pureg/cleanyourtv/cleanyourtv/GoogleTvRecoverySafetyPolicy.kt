@@ -130,6 +130,30 @@ object GoogleTvRecoverySafetyPolicy {
         return isPureGDefaultHome
     }
 
+    fun currentStatesIncludingActualRecoveryPackages(
+        inventoryStates: Map<String, Boolean>,
+        launcherXInstalled: Boolean,
+        launcherXDisabled: Boolean,
+        setupWraithInstalled: Boolean,
+        setupWraithDisabled: Boolean,
+    ): Map<String, Boolean> {
+        val merged = inventoryStates.toMutableMap()
+        if (launcherXInstalled) {
+            merged[LAUNCHERX_PACKAGE] = launcherXDisabled
+        }
+        if (setupWraithInstalled) {
+            merged[SETUPWRAITH_PACKAGE] = setupWraithDisabled
+        }
+        return merged
+    }
+
+    fun shouldSkipLauncherXDisableAfterSetupWraithFailure(
+        setupWraithDisableFailed: Boolean,
+        operation: CustomOperation,
+    ): Boolean = setupWraithDisableFailed &&
+        operation.shouldDisable &&
+        operation.packageName == LAUNCHERX_PACKAGE
+
     private fun orderCustomOperations(operations: List<CustomOperation>): List<CustomOperation> {
         val disableSetupWraith = operations.filter {
             it.packageName == SETUPWRAITH_PACKAGE && it.shouldDisable

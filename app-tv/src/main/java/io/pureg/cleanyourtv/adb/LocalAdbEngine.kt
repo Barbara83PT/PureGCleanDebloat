@@ -94,29 +94,54 @@ class LocalAdbEngine(context: Context) {
 
     suspend fun executeWhitelisted(command: AdbCommandWhitelist.AllowedAdbCommand): Result<String> {
         return withContext(Dispatchers.IO) {
-            val shellCmd = runCatching {
-                val activeKeyboards = ProtectedServicesPolicy.resolveActiveKeyboardPackages(appContext)
-                val isTargetSystem = resolveIsTargetSystemPackage(
-                    command = command,
-                    isSystemPackageLookup = ::isSystemPackage,
-                )
-                AdbCommandWhitelist.validateAndBuildShellCommand(
-                    command = command,
-                    allowedSelfPackage = appContext.packageName,
-                    allowedCompanionPackages = trustedLauncherPackageSet(),
-                    extraProtectedPackages = activeKeyboards,
-                    isTargetSystemPackage = isTargetSystem,
-                )
-            }.getOrElse { err ->
+            val shellCmd = buildWhitelistedShellCommand(command).getOrElse { err ->
                 return@withContext Result.failure(err)
             }
-
             sessionManager.executeShell(
                 shellCommand = shellCmd,
                 reconnectCandidates = buildLocalCandidates(preferredTlsPort = null),
                 fallbackMdnsDiscovery = true,
                 approvalWaitTimeoutMs = DEFAULT_APPROVAL_WAIT_TIMEOUT_MS,
                 onConnected = { conn -> grantEssentialLauncherPermissions(conn) },
+                allowReconnect = true,
+            )
+        }
+    }
+
+    suspend fun executeReadOnlyWhitelisted(command: AdbCommandWhitelist.AllowedAdbCommand): Result<String> {
+        return withContext(Dispatchers.IO) {
+            if (status.value != AdbConnectionStatus.CONNECTED) {
+                return@withContext Result.failure(
+                    IllegalStateException("Ligação ADB indisponível em modo passivo."),
+                )
+            }
+            val shellCmd = buildWhitelistedShellCommand(command).getOrElse { err ->
+                return@withContext Result.failure(err)
+            }
+            sessionManager.executeShell(
+                shellCommand = shellCmd,
+                reconnectCandidates = null,
+                fallbackMdnsDiscovery = false,
+                approvalWaitTimeoutMs = READ_ONLY_APPROVAL_WAIT_TIMEOUT_MS,
+                onConnected = null,
+                allowReconnect = false,
+            )
+        }
+    }
+
+    private fun buildWhitelistedShellCommand(command: AdbCommandWhitelist.AllowedAdbCommand): Result<String> {
+        return runCatching {
+            val activeKeyboards = ProtectedServicesPolicy.resolveActiveKeyboardPackages(appContext)
+            val isTargetSystem = resolveIsTargetSystemPackage(
+                command = command,
+                isSystemPackageLookup = ::isSystemPackage,
+            )
+            AdbCommandWhitelist.validateAndBuildShellCommand(
+                command = command,
+                allowedSelfPackage = appContext.packageName,
+                allowedCompanionPackages = trustedLauncherPackageSet(),
+                extraProtectedPackages = activeKeyboards,
+                isTargetSystemPackage = isTargetSystem,
             )
         }
     }
@@ -242,6 +267,7 @@ class LocalAdbEngine(context: Context) {
 
     internal companion object {
         private const val DEFAULT_APPROVAL_WAIT_TIMEOUT_MS = 15_000
+        internal const val READ_ONLY_APPROVAL_WAIT_TIMEOUT_MS = 0
         private const val IDLE_SOCKET_TIMEOUT_MS = 25_000L
         private const val READ_TV_LISTINGS_PERMISSION = "android.permission.READ_TV_LISTINGS"
 

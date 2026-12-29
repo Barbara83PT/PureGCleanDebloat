@@ -285,6 +285,16 @@ object ProtectedServicesPolicy {
         }
     }
 
+    fun shouldIncludeInInventory(isProtected: Boolean, isDisabled: Boolean): Boolean =
+        !isProtected || isDisabled
+
+    fun filterProtectedDisableRequests(
+        desiredDisabledMap: Map<String, Boolean>,
+        isProtected: (String) -> Boolean,
+    ): Map<String, Boolean> = desiredDisabledMap.filter { (packageName, shouldDisable) ->
+        !shouldDisable || !isProtected(packageName)
+    }
+
     /**
      * Resolve dinamicamente o teclado ativo e teclados habilitados no sistema local (versão TV).
      */

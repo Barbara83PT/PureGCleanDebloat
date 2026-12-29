@@ -27,6 +27,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.util.concurrent.atomic.AtomicLong
 
 @Immutable
 data class TelemetryHistoryPoint(
@@ -41,6 +42,14 @@ data class LiveMonitorUiState(
     val history: List<TelemetryHistoryPoint> = emptyList(),
     val isSampling: Boolean = false,
 )
+
+internal object LiveMonitorSamplePolicy {
+    fun shouldAbortSample(adbStatus: AdbConnectionStatus, readFailed: Boolean = false): Boolean =
+        adbStatus != AdbConnectionStatus.CONNECTED || readFailed
+
+    fun shouldPublishSample(jobActive: Boolean, generationMatches: Boolean): Boolean =
+        jobActive && generationMatches
+}
 
 /**
  * Controlador de monitorização em tempo real com ciclo de vida seguro:
@@ -59,13 +68,22 @@ class LiveSystemMonitorController(context: Context) {
 
     private var pollingJob: Job? = null
     private var lastCpuSample: CpuStatSample? = null
+    private val pollingGeneration = AtomicLong(0L)
 
     fun startPolling(adbEngine: LocalAdbEngine) {
         if (pollingJob?.isActive == true) return
+        val generation = pollingGeneration.incrementAndGet()
         _uiState.update { it.copy(isSampling = true) }
         pollingJob = scope.launch {
-            while (isActive) {
-                val snapshot = sampleInternal(adbEngine, recordInHistory = true)
+            while (isActive && pollingGeneration.get() == generation) {
+                val snapshot = sampleInternal(adbEngine, recordInHistory = true, readOnly = true)
+                if (!LiveMonitorSamplePolicy.shouldPublishSample(
+                        jobActive = isActive,
+                        generationMatches = pollingGeneration.get() == generation,
+                    )
+                ) {
+                    break
+                }
                 _uiState.update { current ->
                     val nextHistory = (current.history + TelemetryHistoryPoint(
                         timestampMillis = snapshot.timestampMillis,
@@ -75,7 +93,6 @@ class LiveSystemMonitorController(context: Context) {
                     current.copy(
                         latest = snapshot,
                         history = nextHistory,
-                        isSampling = true,
                     )
                 }
                 delay(POLL_INTERVAL_MS)
@@ -84,6 +101,7 @@ class LiveSystemMonitorController(context: Context) {
     }
 
     fun stopPolling() {
+        pollingGeneration.incrementAndGet()
         pollingJob?.cancel()
         pollingJob = null
         _uiState.update { it.copy(isSampling = false) }
@@ -98,7 +116,7 @@ class LiveSystemMonitorController(context: Context) {
      * Captura um snapshot pontual real (usado para o comparativo Antes → Depois no ecrã Limpar).
      */
     suspend fun captureSnapshot(adbEngine: LocalAdbEngine): SystemTelemetrySnapshot {
-        val snapshot = sampleInternal(adbEngine, recordInHistory = false)
+        val snapshot = sampleInternal(adbEngine, recordInHistory = false, readOnly = false)
         _uiState.update { it.copy(latest = snapshot) }
         return snapshot
     }
@@ -106,53 +124,87 @@ class LiveSystemMonitorController(context: Context) {
     private suspend fun sampleInternal(
         adbEngine: LocalAdbEngine,
         recordInHistory: Boolean,
+        readOnly: Boolean,
     ): SystemTelemetrySnapshot = sampleMutex.withLock {
         val now = System.currentTimeMillis()
         val storage = readLocalStorage()
         val localMemory = readLocalMemory()
-        val adbConnected = adbEngine.status.value == AdbConnectionStatus.CONNECTED
 
-        if (!adbConnected) {
+        if (LiveMonitorSamplePolicy.shouldAbortSample(adbEngine.status.value)) {
             if (recordInHistory) {
                 lastCpuSample = null
             }
-            return@withLock SystemTelemetrySnapshot(
-                timestampMillis = now,
-                cpuPercent = null,
-                memory = localMemory,
-                storage = storage,
-                uptimeSeconds = null,
-                totalProcessCount = null,
-                processes = emptyList(),
-                packageSummaries = emptyMap(),
-                isAdbConnected = false,
-            )
+            return@withLock localSnapshot(now, storage, localMemory)
         }
 
-        val cpuRaw = adbEngine.executeWhitelisted(AdbCommandWhitelist.AllowedAdbCommand.ReadCpuStat)
-            .getOrNull()
-        val currentCpu = cpuRaw?.let { SystemTelemetryParser.parseCpuStat(it) }
+        val cpuRaw = readTelemetry(
+            adbEngine = adbEngine,
+            command = AdbCommandWhitelist.AllowedAdbCommand.ReadCpuStat,
+            readOnly = readOnly,
+        )
+        if (cpuRaw == null) {
+            if (recordInHistory) {
+                lastCpuSample = null
+            }
+            return@withLock localSnapshot(now, storage, localMemory)
+        }
+        val currentCpu = SystemTelemetryParser.parseCpuStat(cpuRaw)
         val cpuPercent = SystemTelemetryParser.computeCpuPercent(lastCpuSample, currentCpu)
         if (currentCpu != null) {
             lastCpuSample = currentCpu
         }
 
-        val memRaw = adbEngine.executeWhitelisted(AdbCommandWhitelist.AllowedAdbCommand.ReadMemoryInfo)
-            .getOrNull()
-        val adbMemory = memRaw?.let { SystemTelemetryParser.parseMemInfo(it) } ?: localMemory
+        val memRaw = readTelemetry(
+            adbEngine = adbEngine,
+            command = AdbCommandWhitelist.AllowedAdbCommand.ReadMemoryInfo,
+            readOnly = readOnly,
+        )
+        if (memRaw == null) {
+            if (recordInHistory) {
+                lastCpuSample = null
+            }
+            return@withLock localSnapshot(now, storage, localMemory)
+        }
+        val adbMemory = SystemTelemetryParser.parseMemInfo(memRaw) ?: localMemory
 
-        val uptimeRaw = adbEngine.executeWhitelisted(AdbCommandWhitelist.AllowedAdbCommand.ReadUptime)
-            .getOrNull()
-        val uptimeSeconds = uptimeRaw?.let { SystemTelemetryParser.parseUptimeSeconds(it) }
+        val uptimeRaw = readTelemetry(
+            adbEngine = adbEngine,
+            command = AdbCommandWhitelist.AllowedAdbCommand.ReadUptime,
+            readOnly = readOnly,
+        )
+        if (uptimeRaw == null) {
+            if (recordInHistory) {
+                lastCpuSample = null
+            }
+            return@withLock localSnapshot(now, storage, localMemory)
+        }
+        val uptimeSeconds = SystemTelemetryParser.parseUptimeSeconds(uptimeRaw)
 
-        val psRaw = adbEngine.executeWhitelisted(AdbCommandWhitelist.AllowedAdbCommand.ReadRunningProcesses)
-            .getOrNull()
-        var processes = psRaw?.let { SystemTelemetryParser.parseProcessList(it) }.orEmpty()
+        val psRaw = readTelemetry(
+            adbEngine = adbEngine,
+            command = AdbCommandWhitelist.AllowedAdbCommand.ReadRunningProcesses,
+            readOnly = readOnly,
+        )
+        if (psRaw == null) {
+            if (recordInHistory) {
+                lastCpuSample = null
+            }
+            return@withLock localSnapshot(now, storage, localMemory)
+        }
+        var processes = SystemTelemetryParser.parseProcessList(psRaw)
         if (processes.isEmpty()) {
-            val legacyRaw = adbEngine.executeWhitelisted(
-                AdbCommandWhitelist.AllowedAdbCommand.ReadRunningProcessesLegacy,
-            ).getOrNull()
-            processes = legacyRaw?.let { SystemTelemetryParser.parseProcessList(it) }.orEmpty()
+            val legacyRaw = readTelemetry(
+                adbEngine = adbEngine,
+                command = AdbCommandWhitelist.AllowedAdbCommand.ReadRunningProcessesLegacy,
+                readOnly = readOnly,
+            )
+            if (legacyRaw == null) {
+                if (recordInHistory) {
+                    lastCpuSample = null
+                }
+                return@withLock localSnapshot(now, storage, localMemory)
+            }
+            processes = SystemTelemetryParser.parseProcessList(legacyRaw)
         }
 
         val summaries = SystemTelemetryParser.summarizePackages(processes)
@@ -166,6 +218,45 @@ class LiveSystemMonitorController(context: Context) {
             processes = processes,
             packageSummaries = summaries,
             isAdbConnected = true,
+        )
+    }
+
+    private suspend fun readTelemetry(
+        adbEngine: LocalAdbEngine,
+        command: AdbCommandWhitelist.AllowedAdbCommand,
+        readOnly: Boolean,
+    ): String? {
+        if (LiveMonitorSamplePolicy.shouldAbortSample(adbEngine.status.value)) return null
+        val result = if (readOnly) {
+            adbEngine.executeReadOnlyWhitelisted(command)
+        } else {
+            adbEngine.executeWhitelisted(command)
+        }
+        if (LiveMonitorSamplePolicy.shouldAbortSample(
+                adbStatus = adbEngine.status.value,
+                readFailed = result.isFailure,
+            )
+        ) {
+            return null
+        }
+        return result.getOrNull()
+    }
+
+    private fun localSnapshot(
+        now: Long,
+        storage: StorageSnapshot?,
+        localMemory: MemorySnapshot?,
+    ): SystemTelemetrySnapshot {
+        return SystemTelemetrySnapshot(
+            timestampMillis = now,
+            cpuPercent = null,
+            memory = localMemory,
+            storage = storage,
+            uptimeSeconds = null,
+            totalProcessCount = null,
+            processes = emptyList(),
+            packageSummaries = emptyMap(),
+            isAdbConnected = false,
         )
     }
 

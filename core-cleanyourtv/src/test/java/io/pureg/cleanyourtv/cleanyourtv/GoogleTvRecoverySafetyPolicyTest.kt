@@ -211,4 +211,95 @@ class GoogleTvRecoverySafetyPolicyTest {
             ),
         )
     }
+
+    @Test
+    fun `estado real injeta setupwraith e launcherx no inventario e planeia disable seguro`() {
+        val fakeInventory = mapOf(
+            "com.google.android.feedback" to false,
+        )
+
+        val currentStates = GoogleTvRecoverySafetyPolicy.currentStatesIncludingActualRecoveryPackages(
+            inventoryStates = fakeInventory,
+            launcherXInstalled = true,
+            launcherXDisabled = false,
+            setupWraithInstalled = true,
+            setupWraithDisabled = false,
+        )
+
+        assertTrue(GoogleTvRecoverySafetyPolicy.SETUPWRAITH_PACKAGE in currentStates)
+        assertTrue(GoogleTvRecoverySafetyPolicy.LAUNCHERX_PACKAGE in currentStates)
+        assertEquals(false, currentStates[GoogleTvRecoverySafetyPolicy.SETUPWRAITH_PACKAGE])
+
+        val plan = GoogleTvRecoverySafetyPolicy.planSafeCustomOperations(
+            currentDisabledStates = currentStates,
+            desiredDisabledMap = mapOf(
+                GoogleTvRecoverySafetyPolicy.LAUNCHERX_PACKAGE to true,
+                "com.google.android.feedback" to true,
+            ),
+        )
+
+        assertEquals(
+            listOf(GoogleTvRecoverySafetyPolicy.SETUPWRAITH_PACKAGE),
+            plan.autoDisabledCompanionPackages,
+        )
+        assertEquals(
+            GoogleTvRecoverySafetyPolicy.SETUPWRAITH_PACKAGE,
+            plan.operations.first().packageName,
+        )
+        val setupWraithIndex = plan.operations.indexOfFirst {
+            it.packageName == GoogleTvRecoverySafetyPolicy.SETUPWRAITH_PACKAGE && it.shouldDisable
+        }
+        val launcherXIndex = plan.operations.indexOfFirst {
+            it.packageName == GoogleTvRecoverySafetyPolicy.LAUNCHERX_PACKAGE && it.shouldDisable
+        }
+        val feedbackIndex = plan.operations.indexOfFirst {
+            it.packageName == "com.google.android.feedback" && it.shouldDisable
+        }
+        assertTrue(setupWraithIndex >= 0)
+        assertTrue(launcherXIndex >= 0)
+        assertTrue(feedbackIndex >= 0)
+        assertTrue(setupWraithIndex < launcherXIndex)
+        assertEquals(setupWraithIndex, 0)
+    }
+
+    @Test
+    fun `falha ao desativar setupwraith bloqueia apenas disable de launcherx`() {
+        val launcherXDisable = GoogleTvRecoverySafetyPolicy.CustomOperation(
+            GoogleTvRecoverySafetyPolicy.LAUNCHERX_PACKAGE,
+            shouldDisable = true,
+        )
+        val launcherXEnable = GoogleTvRecoverySafetyPolicy.CustomOperation(
+            GoogleTvRecoverySafetyPolicy.LAUNCHERX_PACKAGE,
+            shouldDisable = false,
+        )
+        val otherDisable = GoogleTvRecoverySafetyPolicy.CustomOperation(
+            "com.google.android.feedback",
+            shouldDisable = true,
+        )
+
+        assertTrue(
+            GoogleTvRecoverySafetyPolicy.shouldSkipLauncherXDisableAfterSetupWraithFailure(
+                setupWraithDisableFailed = true,
+                operation = launcherXDisable,
+            ),
+        )
+        assertFalse(
+            GoogleTvRecoverySafetyPolicy.shouldSkipLauncherXDisableAfterSetupWraithFailure(
+                setupWraithDisableFailed = false,
+                operation = launcherXDisable,
+            ),
+        )
+        assertFalse(
+            GoogleTvRecoverySafetyPolicy.shouldSkipLauncherXDisableAfterSetupWraithFailure(
+                setupWraithDisableFailed = true,
+                operation = launcherXEnable,
+            ),
+        )
+        assertFalse(
+            GoogleTvRecoverySafetyPolicy.shouldSkipLauncherXDisableAfterSetupWraithFailure(
+                setupWraithDisableFailed = true,
+                operation = otherDisable,
+            ),
+        )
+    }
 }

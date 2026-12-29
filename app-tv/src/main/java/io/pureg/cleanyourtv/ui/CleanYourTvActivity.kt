@@ -85,7 +85,7 @@ class CleanYourTvActivity : ComponentActivity() {
 
     override fun onDestroy() {
         if (!isChangingConfigurations) {
-            controller.releaseAdbConnection()
+            controller.releaseAdbConnectionIfIdle()
         }
         super.onDestroy()
     }
@@ -100,8 +100,8 @@ class CleanYourTvActivity : ComponentActivity() {
         )
         val extraThemeRaw = launchIntent.getStringExtra(CleanYourTvBridgeContract.EXTRA_THEME_MODE)
             ?.takeIf { it.isNotBlank() }
-        if (extraThemeRaw != null) {
-            launcherThemeModeState.value = extraThemeRaw
+        AppearancePreferenceStore.normalizeLauncherDayNightRaw(extraThemeRaw)?.let { normalized ->
+            launcherThemeModeState.value = normalized
         }
         val extraDayNight = AppearancePreferenceStore.parseDayNight(extraThemeRaw)
         if (extraProfile != null || extraDayNight != null) {
