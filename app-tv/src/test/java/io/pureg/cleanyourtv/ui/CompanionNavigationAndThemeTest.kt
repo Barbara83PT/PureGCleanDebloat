@@ -24,8 +24,10 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 
 class CompanionNavigationAndThemeTest {
 
@@ -127,17 +129,30 @@ class CompanionNavigationAndThemeTest {
     }
 
     @Test
-    fun `medidas do shell e tokens dos 3 temas estao alinhados ao PureGLauncher`() {
+    fun `medidas do shell e tokens dos 3 temas estao alinhados ao PureGLauncher v1_0_0_36`() {
         assertEquals(48.dp, CompanionShellMetrics.OUTER_PADDING_HORIZONTAL)
         assertEquals(27.dp, CompanionShellMetrics.OUTER_PADDING_VERTICAL)
-        assertEquals(288.dp, CompanionShellMetrics.MATERIAL_RAIL_WIDTH)
-        assertEquals(24.dp, CompanionShellMetrics.MATERIAL_PANE_GAP)
+
+        // Material — Ideia 1 · Tonal Fluido
+        assertEquals(272.dp, CompanionShellMetrics.MATERIAL_RAIL_WIDTH)
+        assertEquals(20.dp, CompanionShellMetrics.MATERIAL_PANE_GAP)
+        assertEquals(24.dp, CompanionShellMetrics.MATERIAL_PANEL_RADIUS)
+        assertEquals(18.dp, CompanionShellMetrics.MATERIAL_ROW_RADIUS)
+        assertEquals(40.dp, CompanionShellMetrics.MATERIAL_ICON_CIRCLE_SIZE)
+        assertEquals(26, CompanionShellMetrics.MATERIAL_HEADER_FONT_SIZE_SP)
         assertEquals(52.dp, CompanionShellMetrics.MATERIAL_NAV_MIN_HEIGHT)
-        assertEquals(264.dp, CompanionShellMetrics.GLASS_RAIL_WIDTH)
-        assertEquals(14.dp, CompanionShellMetrics.GLASS_PANE_GAP)
+
+        // Glass — Ideia 3 · Vidro Puro
+        assertEquals(28.dp, CompanionShellMetrics.GLASS_SHEET_RADIUS)
+        assertEquals(780.dp, CompanionShellMetrics.GLASS_SHEET_MIN_WIDTH)
+        assertEquals(840.dp, CompanionShellMetrics.GLASS_SHEET_MAX_WIDTH)
         assertEquals(22.dp, CompanionShellMetrics.GLASS_PANEL_RADIUS)
-        assertEquals(272.dp, CompanionShellMetrics.NOTHING_RAIL_WIDTH)
-        assertEquals(46.dp, CompanionShellMetrics.NOTHING_NAV_MIN_HEIGHT)
+        assertEquals(16.dp, CompanionShellMetrics.GLASS_ROW_RADIUS)
+
+        // Nothing — Ideia 3 · Sinal Zero
+        assertEquals(864.dp, CompanionShellMetrics.NOTHING_CONTENT_MAX_WIDTH)
+        assertEquals(42.dp, CompanionShellMetrics.NOTHING_TAB_MIN_HEIGHT)
+        assertEquals(2.dp, CompanionShellMetrics.NOTHING_HAIRLINE_HEIGHT)
         assertEquals(12.dp, CompanionShellMetrics.NOTHING_PANEL_RADIUS)
         assertEquals(8.dp, CompanionShellMetrics.NOTHING_CHIP_RADIUS)
 
@@ -153,24 +168,114 @@ class CompanionNavigationAndThemeTest {
     }
 
     @Test
-    fun `contraste de foco e selecao respeita WCAG AA em Material, Glass e Nothing (Dia e Noite)`() {
+    fun `paridade exata de tokens Dia e Noite com ThemeSpec do PureGLauncher`() {
+        val matNight = resolveTvVisualScheme(TvPureGProfile.MATERIAL, isDay = false)
+        val matDay = resolveTvVisualScheme(TvPureGProfile.MATERIAL, isDay = true)
+        assertEquals(Color(0xFF131314), matNight.surface)
+        assertEquals(Color(0xFFA8C7FA), matNight.itemFocusedBg)
+        assertEquals(Color(0xFFFFFFFF), matNight.itemFocusedBorder)
+        assertEquals(Color(0xFF22C55E), matNight.success)
+        assertEquals(Color(0xFF052E16), matNight.onSuccess)
+        assertEquals(Color(0xFFF8F9FA), matDay.surface)
+        assertEquals(Color(0xFF0B57D0), matDay.itemFocusedBg)
+        assertEquals(Color(0xFF0B57D0), matDay.itemFocusedBorder)
+        assertEquals(Color(0xFF22C55E), matDay.success)
+        assertEquals(Color(0xFF052E16), matDay.onSuccess)
+
+        val glassNight = resolveTvVisualScheme(TvPureGProfile.GLASS, isDay = false)
+        val glassDay = resolveTvVisualScheme(TvPureGProfile.GLASS, isDay = true)
+        assertEquals(Color(0xFF101418), glassNight.surface)
+        assertEquals(Color(0xFF99CBFF), glassNight.primary)
+        assertEquals(Color(0xFF7DD3FC), glassNight.itemFocusedBorder)
+        assertEquals(Color(0xF5FFFFFF), glassNight.itemFocusedBg)
+        assertEquals(Color(0xFF111111), glassNight.itemFocusedText)
+        assertEquals(Color(0xB8111111), glassNight.focusSubtext)
+        assertEquals(Color(0x75121826), glassNight.sheetSurface)
+        assertEquals(Color(0x8A182030), glassNight.cardSurface)
+        assertEquals(Color(0x24FFFFFF), glassNight.sheetBorder)
+        assertEquals(Color(0x3DFFFFFF), glassNight.glassTopSpecular)
+        assertEquals(Color(0xFF30D158), glassNight.success)
+        assertEquals(Color(0xFF052E16), glassNight.onSuccess)
+
+        assertEquals(Color(0xFFF7F9FF), glassDay.surface)
+        assertEquals(Color(0xFF191C20), glassDay.onSurface)
+        assertEquals(Color(0xFFFFFFFF), glassDay.onPrimaryContainer)
+        assertEquals(Color(0xFF0284C7), glassDay.itemFocusedBorder)
+        assertEquals(Color(0xF0FFFFFF), glassDay.itemFocusedBg)
+        assertEquals(Color(0xFF191C20), glassDay.itemFocusedText)
+        assertEquals(Color(0xFF333A44), glassDay.focusSubtext)
+        assertEquals(Color(0x9EFFFFFF), glassDay.sheetSurface)
+        assertEquals(Color(0xDBECEEF3), glassDay.cardSurface)
+        assertEquals(Color(0xB8FFFFFF), glassDay.sheetBorder)
+        assertEquals(Color(0xE6FFFFFF), glassDay.glassTopSpecular)
+        assertEquals(Color(0xFF30D158), glassDay.success)
+        assertEquals(Color(0xFF052E16), glassDay.onSuccess)
+
+        val nothingNight = resolveTvVisualScheme(TvPureGProfile.NOTHING, isDay = false)
+        val nothingDay = resolveTvVisualScheme(TvPureGProfile.NOTHING, isDay = true)
+        assertEquals(Color(0xFF0B0B0D), nothingNight.surface)
+        assertEquals(Color(0xFFD71921), nothingNight.primary)
+        assertEquals(Color(0xFFF4F4F6), nothingNight.onSurface)
+        assertEquals(Color(0xFFF4F4F6), nothingNight.itemFocusedBg)
+        assertEquals(Color(0xFF0B0B0D), nothingNight.itemFocusedText)
+        assertEquals(Color(0xFFF4F4F6), nothingNight.success)
+        assertEquals(Color(0xFF111114), nothingNight.onSuccess)
+        assertEquals(Color(0xFF1F1F25), nothingNight.dividerSubtle)
+
+        assertEquals(Color(0xFFF2F2F4), nothingDay.surface)
+        assertEquals(Color(0xFF111114), nothingDay.onSurface)
+        assertEquals(Color(0xFF111114), nothingDay.itemFocusedBg)
+        assertEquals(Color(0xFFF2F2F4), nothingDay.itemFocusedText)
+        assertEquals(Color(0xFF111114), nothingDay.success)
+        assertEquals(Color(0xFFFFFFFF), nothingDay.onSuccess)
+        assertEquals(Color(0xFFE4E4EA), nothingDay.dividerSubtle)
+    }
+
+    @Test
+    fun `contraste de foco, selecao, badges e onSuccess respeita WCAG AA nos 6 esquemas`() {
         for (profile in TvPureGProfile.entries) {
             for (isDay in listOf(false, true)) {
                 val scheme = resolveTvVisualScheme(profile = profile, isDay = isDay)
-                val focusContrast = contrastRatio(scheme.itemFocusedText, scheme.itemFocusedBg)
+                val label = "$profile (isDay=$isDay)"
                 assertTrue(
-                    "Contraste insuficiente no foco para $profile (isDay=$isDay): $focusContrast",
-                    focusContrast >= 4.5f,
+                    "Contraste insuficiente no foco para $label",
+                    contrastRatio(scheme.itemFocusedText, scheme.itemFocusedBg) >= 4.5f,
                 )
-                val selectedContrast = contrastRatio(scheme.itemSelectedText, scheme.itemSelectedBg)
                 assertTrue(
-                    "Contraste insuficiente em selecionado para $profile (isDay=$isDay): $selectedContrast",
-                    selectedContrast >= 4.5f,
+                    "Contraste insuficiente em selecionado para $label",
+                    contrastRatio(scheme.itemSelectedText, scheme.itemSelectedBg) >= 4.5f,
                 )
-                val dangerContrast = contrastRatio(scheme.onDangerContainer, scheme.dangerContainer)
                 assertTrue(
-                    "Contraste insuficiente no badge de perigo para $profile (isDay=$isDay): $dangerContrast",
-                    dangerContrast >= 4.5f,
+                    "Contraste insuficiente em onPrimary/primary para $label",
+                    contrastRatio(scheme.onPrimary, scheme.primary) >= 4.5f,
+                )
+                assertTrue(
+                    "Contraste insuficiente em onPrimaryContainer/primaryContainer para $label",
+                    contrastRatio(scheme.onPrimaryContainer, scheme.primaryContainer) >= 4.5f,
+                )
+                assertTrue(
+                    "Contraste insuficiente em onSuccess/success para $label",
+                    contrastRatio(scheme.onSuccess, scheme.success) >= 4.5f,
+                )
+                assertTrue(
+                    "Contraste insuficiente no badge de perigo para $label",
+                    contrastRatio(scheme.onDangerContainer, scheme.dangerContainer) >= 4.5f,
+                )
+                assertTrue(
+                    "Contraste insuficiente no ícone de badge primary para $label",
+                    contrastRatio(scheme.iconBadgeIconTint(scheme.primary), scheme.iconBadgeContainer) >= 3.0f,
+                )
+                assertTrue(
+                    "Contraste insuficiente no ícone de badge success para $label",
+                    contrastRatio(scheme.iconBadgeIconTint(scheme.success), scheme.iconBadgeContainer) >= 3.0f,
+                )
+                assertEquals(
+                    scheme.itemFocusedText,
+                    scheme.iconBadgeIconTint(scheme.success, isFocused = true),
+                )
+                assertTrue(
+                    "Contraste insuficiente de erro do Updater para $label",
+                    contrastRatio(scheme.readableErrorText, scheme.cardSurface) >= 4.5f,
                 )
             }
         }
@@ -331,25 +436,28 @@ class CompanionNavigationAndThemeTest {
     }
 
     @Test
-    fun `contrato Nothing usa pt-PT, ponto Launcher OK sem vermelho de erro e Armazenamento distinto de CPU`() {
+    fun `contrato Nothing usa pt-PT, ponto verde Launcher OK, badges tabulares e Armazenamento distinto`() {
         assertEquals(R.string.companion_nothing_mode_night, CompanionNothingChrome.modeLabelRes(isDay = false))
         assertEquals(R.string.companion_nothing_mode_day, CompanionNothingChrome.modeLabelRes(isDay = true))
         assertEquals("MODO NOITE · GRAFITE TÉCNICA", CompanionNothingChrome.MODE_NIGHT_PT)
         assertEquals("MODO DIA · PAPEL TÉCNICO", CompanionNothingChrome.MODE_DAY_PT)
         assertEquals("D-PAD Navegar · OK Selecionar", CompanionNothingChrome.FOOTER_NAV_PT)
         assertEquals("BACK Voltar", CompanionNothingChrome.FOOTER_BACK_PT)
+        assertEquals("[ON]", CompanionNothingChrome.formatTabularState(true))
+        assertEquals("[OFF]", CompanionNothingChrome.formatTabularState(false))
+        assertEquals("[7]", CompanionNothingChrome.formatTabularCount(7))
         assertEquals("PureGCleanDebloat", CompanionUpdatesPolicy.shortRepositoryName("Barbara83PT/PureGCleanDebloat"))
-
-        for (isDay in listOf(false, true)) {
-            val nothing = resolveTvVisualScheme(TvPureGProfile.NOTHING, isDay = isDay)
-            val dotColor = CompanionNothingChrome.resolveLauncherStatusDotColor(nothing)
-            assertEquals(nothing.success, dotColor)
-            assertNotEquals(Color(0xFFD71921), dotColor)
-        }
 
         for (profile in TvPureGProfile.entries) {
             for (isDay in listOf(false, true)) {
                 val scheme = resolveTvVisualScheme(profile = profile, isDay = isDay)
+                val dotColor = CompanionNothingChrome.resolveLauncherStatusDotColor(scheme)
+                assertNotEquals(Color(0xFFD71921), dotColor)
+                assertTrue(
+                    "Ponto Launcher OK deve ser verde em $profile (isDay=$isDay)",
+                    dotColor.green > dotColor.red && dotColor.green > dotColor.blue,
+                )
+
                 val storageAccent = resolveMonitorStorageAccentColor(scheme)
                 assertNotEquals(
                     "Armazenamento deve ser distinto de CPU em $profile (isDay=$isDay)",
@@ -363,6 +471,49 @@ class CompanionNavigationAndThemeTest {
                 )
             }
         }
+    }
+
+    @Test
+    fun `contrato estrutural dos 3 novos shells, D-Pad do Updater e invariantes`() {
+        val shellSrc = appSourceFile("src/main/java/io/pureg/cleanyourtv/ui/CompanionThemedShell.kt").readText()
+        val componentsSrc = appSourceFile("src/main/java/io/pureg/cleanyourtv/ui/components/CompanionComponents.kt").readText()
+        val updaterSrc = appSourceFile("src/main/java/io/pureg/cleanyourtv/ui/GitHubUpdaterInlinePane.kt").readText()
+        val monitorSrc = appSourceFile("src/main/java/io/pureg/cleanyourtv/ui/LiveMonitorSection.kt").readText()
+        val screenSrc = appSourceFile("src/main/java/io/pureg/cleanyourtv/ui/CleanYourTvAppScreen.kt").readText()
+
+        // 1. Material — Ideia 1 · Tonal Fluido (rail 272.dp/24.dp, gap 20.dp, header 26.sp, ícones circulares 40.dp)
+        assertTrue(shellSrc.contains("CompanionShellMetrics.MATERIAL_RAIL_WIDTH"))
+        assertTrue(shellSrc.contains("CompanionShellMetrics.MATERIAL_PANEL_RADIUS"))
+        assertTrue(shellSrc.contains("CompanionShellMetrics.MATERIAL_HEADER_FONT_SIZE_SP"))
+        assertTrue(componentsSrc.contains("if (scheme.profile.isMaterial) CircleShape"))
+        assertTrue(componentsSrc.contains("scheme.profile.isMaterial -> 18.dp"))
+
+        // 2. Nothing — Ideia 3 · Sinal Zero (tabs horizontais 01–04, hairline 2.dp #D71921, zero dot-matrix)
+        assertTrue(shellSrc.contains("NothingTopTab("))
+        assertTrue(shellSrc.contains("CompanionShellMetrics.NOTHING_CONTENT_MAX_WIDTH"))
+        assertTrue(shellSrc.contains("CompanionShellMetrics.NOTHING_HAIRLINE_HEIGHT"))
+        assertFalse(shellSrc.contains("DotMatrix", ignoreCase = true))
+        assertFalse(shellSrc.contains("NothingSidebarNav"))
+
+        // 3. Glass — Ideia 3 · Vidro Puro (folha única 28.dp com tabs pill no topo + cápsula de estado)
+        assertTrue(shellSrc.contains("GlassTopNavPill("))
+        assertTrue(shellSrc.contains("CompanionShellMetrics.GLASS_SHEET_RADIUS"))
+        assertTrue(shellSrc.contains("CompanionShellMetrics.GLASS_SHEET_MAX_WIDTH"))
+        assertFalse(shellSrc.contains("GlassSidebarNavPill("))
+
+        // 4. autoSelectOnFocus nas 4 secções + contenção D-Pad do painel inline de Atualizações
+        assertTrue(shellSrc.contains(".autoSelectOnFocus("))
+        assertTrue(shellSrc.contains("if (isInlineUpdatesOpen)"))
+        assertTrue(shellSrc.contains("canFocus = false"))
+        assertTrue(updaterSrc.contains("LocalCompanionInlineUpdatesLocked"))
+        assertTrue(updaterSrc.contains("up = FocusRequester.Cancel"))
+        assertTrue(updaterSrc.contains("isDone -> scheme.onSuccess"))
+
+        // 5. Monitor estável com ProcessSummaryRow apenas com realce de leitura + proteção Google TV
+        assertTrue(monitorSrc.contains("private fun ProcessSummaryRow("))
+        assertTrue(monitorSrc.contains("scale = ClickableSurfaceDefaults.scale(focusedScale = 1.0f, pressedScale = 1.0f)"))
+        assertTrue(screenSrc.contains("Google TV (launcherx / setupwraith)"))
+        assertTrue(screenSrc.contains("isInlineUpdatesOpen = showInlineUpdatesPane"))
     }
 
     @Test
@@ -416,11 +567,22 @@ class CompanionNavigationAndThemeTest {
         )
     }
 
+    private fun appSourceFile(relativePath: String): File =
+        listOf(File(relativePath), File("app-tv/$relativePath")).first { it.exists() }
+
     private fun contrastRatio(fg: Color, bg: Color): Float {
-        val l1 = fg.luminance()
-        val l2 = bg.luminance()
+        val l1 = relativeLuminance(fg)
+        val l2 = relativeLuminance(bg)
         val lighter = max(l1, l2)
         val darker = min(l1, l2)
         return (lighter + 0.05f) / (darker + 0.05f)
+    }
+
+    private fun relativeLuminance(color: Color): Float {
+        fun linear(channel: Float): Double {
+            val value = channel.toDouble()
+            return if (value <= 0.03928) value / 12.92 else ((value + 0.055) / 1.055).pow(2.4)
+        }
+        return (0.2126 * linear(color.red) + 0.7152 * linear(color.green) + 0.0722 * linear(color.blue)).toFloat()
     }
 }

@@ -69,8 +69,11 @@ import java.util.Locale
  * Resolve a cor de destaque do medidor **Armazenamento** garantindo diferenciação visual
  * face a **CPU** (`scheme.primary`) e **Memória** (`scheme.success`) nos 3 temas (Material, Glass e Nothing).
  */
-internal fun resolveMonitorStorageAccentColor(scheme: TvPureGVisualScheme): Color =
-    if (scheme.profile.isMaterial) scheme.tertiary else scheme.warning
+internal fun resolveMonitorStorageAccentColor(scheme: TvPureGVisualScheme): Color = when {
+    scheme.profile.isMaterial -> scheme.tertiary
+    scheme.profile.isNothing -> scheme.onSurfaceVariant
+    else -> scheme.warning
+}
 
 @Composable
 internal fun MonitorTabContent(
@@ -83,6 +86,7 @@ internal fun MonitorTabContent(
 ) {
     val scheme = LocalPureGVisualScheme.current
     val ultraLight = LocalUltraLightMode.current
+    val isTopTabs = LocalCompanionIsTopTabsLayout.current
     val listState = rememberLazyListState()
     val snapshot = monitorState.latest
     val adbConnected = state.adbStatus == AdbConnectionStatus.CONNECTED && snapshot?.isAdbConnected == true
@@ -156,6 +160,13 @@ internal fun MonitorTabContent(
                             selected = false,
                             onClick = onConnectAdb,
                             compact = true,
+                            modifier = if (isTopTabs) {
+                                Modifier.focusProperties {
+                                    up = activeSidebarFocusRequester
+                                }
+                            } else {
+                                Modifier
+                            },
                         )
                     }
                 }
@@ -164,14 +175,19 @@ internal fun MonitorTabContent(
 
         // Cartão principal com 3 medidores circulares: CPU, Memória e Armazenamento (focável por D-Pad)
         item(key = "monitor_gauges") {
-            val cardShape = RoundedCornerShape(scheme.cardRadius)
+            val cardShape = RoundedCornerShape(if (scheme.profile.isMaterial) 18.dp else scheme.cardRadius)
             Surface(
                 onClick = {},
                 modifier = Modifier
                     .fillMaxWidth()
                     .focusRequester(firstFocusRequester)
                     .focusProperties {
-                        left = activeSidebarFocusRequester
+                        if (isTopTabs) {
+                            up = activeSidebarFocusRequester
+                            left = FocusRequester.Cancel
+                        } else {
+                            left = activeSidebarFocusRequester
+                        }
                     },
                 shape = ClickableSurfaceDefaults.shape(shape = cardShape),
                 colors = ClickableSurfaceDefaults.colors(
@@ -183,10 +199,14 @@ internal fun MonitorTabContent(
                     pressedContentColor = scheme.onSurface,
                 ),
                 border = ClickableSurfaceDefaults.border(
-                    border = Border(
-                        border = BorderStroke(1.dp, scheme.sheetBorder),
-                        shape = cardShape,
-                    ),
+                    border = if (scheme.profile.isMaterial) {
+                        Border.None
+                    } else {
+                        Border(
+                            border = BorderStroke(1.dp, scheme.sheetBorder),
+                            shape = cardShape,
+                        )
+                    },
                     focusedBorder = Border(
                         border = BorderStroke(scheme.focusBorderWidth, focusBorderColor),
                         shape = cardShape,
@@ -267,13 +287,13 @@ internal fun MonitorTabContent(
 
         // Cartão compacto com estado da box: Ligada há, Android, Processos ativos (focável por D-Pad)
         item(key = "monitor_box_status") {
-            val cardShape = RoundedCornerShape(scheme.controlRadius)
+            val cardShape = RoundedCornerShape(if (scheme.profile.isMaterial) 18.dp else scheme.controlRadius)
             Surface(
                 onClick = {},
                 modifier = Modifier
                     .fillMaxWidth()
                     .focusProperties {
-                        left = activeSidebarFocusRequester
+                        left = if (isTopTabs) FocusRequester.Cancel else activeSidebarFocusRequester
                     },
                 shape = ClickableSurfaceDefaults.shape(shape = cardShape),
                 colors = ClickableSurfaceDefaults.colors(
@@ -285,10 +305,14 @@ internal fun MonitorTabContent(
                     pressedContentColor = scheme.onSurface,
                 ),
                 border = ClickableSurfaceDefaults.border(
-                    border = Border(
-                        border = BorderStroke(1.dp, scheme.sheetBorder),
-                        shape = cardShape,
-                    ),
+                    border = if (scheme.profile.isMaterial) {
+                        Border.None
+                    } else {
+                        Border(
+                            border = BorderStroke(1.dp, scheme.sheetBorder),
+                            shape = cardShape,
+                        )
+                    },
                     focusedBorder = Border(
                         border = BorderStroke(scheme.focusBorderWidth, focusBorderColor),
                         shape = cardShape,
@@ -420,7 +444,10 @@ private fun CircularMetricGauge(
             }
             Text(
                 text = centerText,
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontFamily = if (scheme.profile.isNothing) scheme.labelFont else scheme.headlineFont,
+                    fontFeatureSettings = "tnum",
+                ),
                 fontWeight = FontWeight.Bold,
                 color = scheme.onSurface,
                 maxLines = 1,
@@ -453,7 +480,8 @@ private fun TelemetryHistoryChartCard(
     activeSidebarFocusRequester: FocusRequester,
 ) {
     val scheme = LocalPureGVisualScheme.current
-    val cardShape = RoundedCornerShape(scheme.controlRadius)
+    val isTopTabs = LocalCompanionIsTopTabsLayout.current
+    val cardShape = RoundedCornerShape(if (scheme.profile.isMaterial) 18.dp else scheme.controlRadius)
     val focusBorderColor = if (scheme.profile.isGlass) scheme.focusRingColor else scheme.itemFocusedBorder
 
     Surface(
@@ -461,7 +489,7 @@ private fun TelemetryHistoryChartCard(
         modifier = Modifier
             .fillMaxWidth()
             .focusProperties {
-                left = activeSidebarFocusRequester
+                left = if (isTopTabs) FocusRequester.Cancel else activeSidebarFocusRequester
             },
         shape = ClickableSurfaceDefaults.shape(shape = cardShape),
         colors = ClickableSurfaceDefaults.colors(
@@ -473,10 +501,14 @@ private fun TelemetryHistoryChartCard(
             pressedContentColor = scheme.onSurface,
         ),
         border = ClickableSurfaceDefaults.border(
-            border = Border(
-                border = BorderStroke(1.dp, scheme.sheetBorder),
-                shape = cardShape,
-            ),
+            border = if (scheme.profile.isMaterial) {
+                Border.None
+            } else {
+                Border(
+                    border = BorderStroke(1.dp, scheme.sheetBorder),
+                    shape = cardShape,
+                )
+            },
             focusedBorder = Border(
                 border = BorderStroke(scheme.focusBorderWidth, focusBorderColor),
                 shape = cardShape,
@@ -646,7 +678,8 @@ private fun ProcessSummaryRow(
     activeSidebarFocusRequester: FocusRequester,
 ) {
     val scheme = LocalPureGVisualScheme.current
-    val shape = RoundedCornerShape(scheme.controlRadius)
+    val isTopTabs = LocalCompanionIsTopTabsLayout.current
+    val shape = RoundedCornerShape(if (scheme.profile.isMaterial) 18.dp else scheme.controlRadius)
     val focusBorderColor = if (scheme.profile.isGlass) scheme.focusRingColor else scheme.itemFocusedBorder
 
     // Focável para navegação e scroll por D-Pad na TV, mas com destaque apenas de leitura (anel limpo, sem inversão de botão)
@@ -655,7 +688,7 @@ private fun ProcessSummaryRow(
         modifier = Modifier
             .fillMaxWidth()
             .focusProperties {
-                left = activeSidebarFocusRequester
+                left = if (isTopTabs) FocusRequester.Cancel else activeSidebarFocusRequester
             },
         shape = ClickableSurfaceDefaults.shape(shape = shape),
         colors = ClickableSurfaceDefaults.colors(
@@ -667,10 +700,14 @@ private fun ProcessSummaryRow(
             pressedContentColor = scheme.onSurface,
         ),
         border = ClickableSurfaceDefaults.border(
-            border = Border(
-                border = BorderStroke(1.dp, scheme.dividerSubtle),
-                shape = shape,
-            ),
+            border = if (scheme.profile.isMaterial) {
+                Border.None
+            } else {
+                Border(
+                    border = BorderStroke(1.dp, scheme.dividerSubtle),
+                    shape = shape,
+                )
+            },
             focusedBorder = Border(
                 border = BorderStroke(scheme.focusBorderWidth, focusBorderColor),
                 shape = shape,
@@ -725,7 +762,10 @@ private fun ProcessSummaryRow(
             }
             Text(
                 text = formatMb(summary.totalRssMb),
-                style = MaterialTheme.typography.labelLarge,
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontFamily = if (scheme.profile.isNothing) scheme.labelFont else scheme.bodyFont,
+                    fontFeatureSettings = "tnum",
+                ),
                 fontWeight = FontWeight.Bold,
                 color = scheme.primary,
                 maxLines = 1,

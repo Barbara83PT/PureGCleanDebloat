@@ -4,6 +4,7 @@ import androidx.annotation.DrawableRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -26,10 +28,12 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -68,9 +72,17 @@ import io.pureg.cleanyourtv.ui.theme.TvPureGProfile
 import io.pureg.cleanyourtv.ui.theme.TvPureGVisualScheme
 import io.pureg.cleanyourtv.ui.themes.glass.tvGlassSurface
 
+/** Indica se o shell ativo usa tabs horizontais no topo (`Nothing` e `Glass`) em vez de rail esquerda (`Material`). */
+internal val LocalCompanionIsTopTabsLayout = staticCompositionLocalOf { false }
+
+/** Indica se o painel inline de Atualizações está aberto sob um layout de tabs horizontais (bloqueia escape para cima). */
+internal val LocalCompanionInlineUpdatesLocked = staticCompositionLocalOf { false }
+
 /**
- * Medidas canónicas do shell alinhadas exatamente ao `PureG Launcher`
- * (`MaterialSettingsSplitView`, `GlassSettingsScreen` e `NothingSettingsScreen`).
+ * Medidas canónicas do shell alinhadas aos novos layouts finais da **PureG Launcher v1.0.0.36**:
+ * - Material (**Ideia 1 · Tonal Fluido**): rail `272.dp` (`24.dp` radius) + gap `20.dp` + painel (`24.dp` radius), linhas `18.dp`;
+ * - Nothing (**Ideia 3 · Sinal Zero**): tabs horizontais secas `01`–`04` no topo + painel único até `864.dp`, zero dot-matrix;
+ * - Glass (**Ideia 3 · Vidro Puro**): folha única translúcida flutuante (`28.dp` radius, `780–840.dp`) com tabs pill no topo.
  */
 internal object CompanionShellMetrics {
     val OUTER_PADDING_HORIZONTAL: Dp = 48.dp
@@ -78,21 +90,29 @@ internal object CompanionShellMetrics {
     val COMPACT_WIDTH_BREAKPOINT: Dp = 760.dp
     val COMPACT_HEIGHT_BREAKPOINT: Dp = 380.dp
 
-    val MATERIAL_RAIL_WIDTH: Dp = 288.dp
+    // PureG Material — Ideia 1 · Tonal Fluido
+    val MATERIAL_RAIL_WIDTH: Dp = 272.dp
     val MATERIAL_RAIL_WIDTH_COMPACT: Dp = 188.dp
-    val MATERIAL_PANE_GAP: Dp = 24.dp
+    val MATERIAL_PANE_GAP: Dp = 20.dp
     val MATERIAL_PANE_GAP_COMPACT: Dp = 12.dp
+    val MATERIAL_PANEL_RADIUS: Dp = 24.dp
+    val MATERIAL_ROW_RADIUS: Dp = 18.dp
+    val MATERIAL_ICON_CIRCLE_SIZE: Dp = 40.dp
+    val MATERIAL_HEADER_FONT_SIZE_SP: Int = 26
     val MATERIAL_NAV_MIN_HEIGHT: Dp = 52.dp
 
-    val GLASS_RAIL_WIDTH: Dp = 264.dp
-    val GLASS_RAIL_WIDTH_COMPACT: Dp = 184.dp
-    val GLASS_PANE_GAP: Dp = 14.dp
-    val GLASS_PANE_GAP_COMPACT: Dp = 10.dp
+    // PureG Glass — Ideia 3 · Vidro Puro
+    val GLASS_SHEET_RADIUS: Dp = 28.dp
+    val GLASS_SHEET_MIN_WIDTH: Dp = 780.dp
+    val GLASS_SHEET_MAX_WIDTH: Dp = 840.dp
     val GLASS_PANEL_RADIUS: Dp = 22.dp
+    val GLASS_ROW_RADIUS: Dp = 16.dp
+    val GLASS_NAV_MIN_HEIGHT: Dp = 38.dp
 
-    val NOTHING_RAIL_WIDTH: Dp = 272.dp
-    val NOTHING_RAIL_WIDTH_COMPACT: Dp = 180.dp
-    val NOTHING_NAV_MIN_HEIGHT: Dp = 46.dp
+    // PureG Nothing — Ideia 3 · Sinal Zero
+    val NOTHING_CONTENT_MAX_WIDTH: Dp = 864.dp
+    val NOTHING_TAB_MIN_HEIGHT: Dp = 42.dp
+    val NOTHING_HAIRLINE_HEIGHT: Dp = 2.dp
     val NOTHING_PANEL_RADIUS: Dp = 12.dp
     val NOTHING_CHIP_RADIUS: Dp = 8.dp
 }
@@ -133,6 +153,7 @@ internal val CompanionNavItems = listOf(
 )
 
 internal object CompanionNothingChrome {
+    val NOTHING_ACCENT_RED: Color = Color(0xFFD71921)
     const val MODE_NIGHT_PT: String = "MODO NOITE · GRAFITE TÉCNICA"
     const val MODE_DAY_PT: String = "MODO DIA · PAPEL TÉCNICO"
     const val FOOTER_NAV_PT: String = "D-PAD Navegar · OK Selecionar"
@@ -141,15 +162,29 @@ internal object CompanionNothingChrome {
     fun modeLabelRes(isDay: Boolean): Int =
         if (isDay) R.string.companion_nothing_mode_day else R.string.companion_nothing_mode_night
 
+    /** Ponto indicador verde semântico de `Launcher OK` nos 3 temas (nunca vermelho `#D71921`). */
     fun resolveLauncherStatusDotColor(scheme: TvPureGVisualScheme): Color =
-        if (scheme.profile.isNothing) scheme.success else scheme.primary
+        if (scheme.profile.isGlass) Color(0xFF30D158) else Color(0xFF22C55E)
+
+    /** Ponto indicador semântico do estado ADB (verde ligado / âmbar desligado). */
+    fun resolveAdbStatusDotColor(scheme: TvPureGVisualScheme, connected: Boolean): Color = when {
+        connected -> resolveLauncherStatusDotColor(scheme)
+        scheme.isDay -> Color(0xFFC2410C)
+        else -> Color(0xFFF59E0B)
+    }
+
+    /** Formata estados booleanos como badge tabular `[ON]`/`[OFF]` em `Spline Sans Mono`. */
+    fun formatTabularState(enabled: Boolean): String = if (enabled) "[ON]" else "[OFF]"
+
+    /** Formata contadores como badge tabular `[N]` em `Spline Sans Mono`. */
+    fun formatTabularCount(count: Int): String = "[$count]"
 }
 
 /**
- * Shell principal do **PureG Clean Debloat** alinhado aos 3 temas oficiais da **PureG Launcher**:
- * - [TvPureGProfile.MATERIAL]: Split-View tonal Android TV clássico (`288.dp` rail / `24.dp` gap);
- * - [TvPureGProfile.GLASS]: Centro de Controlo flutuante em vidro cristalino tvOS (`264.dp` rail / `14.dp` gap / `22.dp` painéis / `999.dp` pílulas);
- * - [TvPureGProfile.NOTHING]: Painel técnico modular mate sólido (`272.dp` rail `01`–`04`, `12.dp` painel, `8.dp` itens, ponto `#D71921`).
+ * Shell principal do **PureG Clean Debloat** alinhado aos 3 layouts oficiais da **PureG Launcher v1.0.0.36**:
+ * - [TvPureGProfile.MATERIAL]: Ideia 1 · Tonal Fluido (2 colunas: rail `272.dp` + gap `20.dp` + painel `24.dp`, sem bordas `1.dp`);
+ * - [TvPureGProfile.GLASS]: Ideia 3 · Vidro Puro (folha única translúcida `28.dp`, `780–840.dp`, tabs pill no topo + cápsula de estado);
+ * - [TvPureGProfile.NOTHING]: Ideia 3 · Sinal Zero (tabs horizontais `01`–`04` com hairline `2.dp #D71921`, painel único até `864.dp`, zero dot-matrix).
  */
 @Composable
 internal fun CompanionThemedShell(
@@ -159,41 +194,51 @@ internal fun CompanionThemedShell(
     onClose: () -> Unit,
     sidebarFocusRequesters: Map<String, FocusRequester>,
     activeContentFocusRequester: FocusRequester,
+    isInlineUpdatesOpen: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val scheme = LocalPureGVisualScheme.current
     val navDebouncer = rememberFocusSelectionDebouncer()
-    when (scheme.profile) {
-        TvPureGProfile.GLASS -> GlassCompanionShell(
-            state = state,
-            activeTabKey = activeTabKey,
-            onSelectTabKey = onSelectTabKey,
-            onClose = onClose,
-            sidebarFocusRequesters = sidebarFocusRequesters,
-            activeContentFocusRequester = activeContentFocusRequester,
-            navDebouncer = navDebouncer,
-            content = content,
-        )
-        TvPureGProfile.NOTHING -> NothingCompanionShell(
-            state = state,
-            activeTabKey = activeTabKey,
-            onSelectTabKey = onSelectTabKey,
-            onClose = onClose,
-            sidebarFocusRequesters = sidebarFocusRequesters,
-            activeContentFocusRequester = activeContentFocusRequester,
-            navDebouncer = navDebouncer,
-            content = content,
-        )
-        TvPureGProfile.MATERIAL -> MaterialCompanionShell(
-            state = state,
-            activeTabKey = activeTabKey,
-            onSelectTabKey = onSelectTabKey,
-            onClose = onClose,
-            sidebarFocusRequesters = sidebarFocusRequesters,
-            activeContentFocusRequester = activeContentFocusRequester,
-            navDebouncer = navDebouncer,
-            content = content,
-        )
+    val isTopTabs = scheme.profile.isNothing || scheme.profile.isGlass
+
+    CompositionLocalProvider(
+        LocalCompanionIsTopTabsLayout provides isTopTabs,
+        LocalCompanionInlineUpdatesLocked provides (isTopTabs && isInlineUpdatesOpen),
+    ) {
+        when (scheme.profile) {
+            TvPureGProfile.GLASS -> GlassCompanionShell(
+                state = state,
+                activeTabKey = activeTabKey,
+                onSelectTabKey = onSelectTabKey,
+                onClose = onClose,
+                sidebarFocusRequesters = sidebarFocusRequesters,
+                activeContentFocusRequester = activeContentFocusRequester,
+                isInlineUpdatesOpen = isInlineUpdatesOpen,
+                navDebouncer = navDebouncer,
+                content = content,
+            )
+            TvPureGProfile.NOTHING -> NothingCompanionShell(
+                state = state,
+                activeTabKey = activeTabKey,
+                onSelectTabKey = onSelectTabKey,
+                onClose = onClose,
+                sidebarFocusRequesters = sidebarFocusRequesters,
+                activeContentFocusRequester = activeContentFocusRequester,
+                isInlineUpdatesOpen = isInlineUpdatesOpen,
+                navDebouncer = navDebouncer,
+                content = content,
+            )
+            TvPureGProfile.MATERIAL -> MaterialCompanionShell(
+                state = state,
+                activeTabKey = activeTabKey,
+                onSelectTabKey = onSelectTabKey,
+                onClose = onClose,
+                sidebarFocusRequesters = sidebarFocusRequesters,
+                activeContentFocusRequester = activeContentFocusRequester,
+                navDebouncer = navDebouncer,
+                content = content,
+            )
+        }
     }
 }
 
@@ -209,8 +254,9 @@ private fun MaterialCompanionShell(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val scheme = LocalPureGVisualScheme.current
-    val panelShape = RoundedCornerShape(scheme.cardRadius)
+    val panelShape = RoundedCornerShape(CompanionShellMetrics.MATERIAL_PANEL_RADIUS)
     val activeItem = CompanionNavItems.firstOrNull { it.key == activeTabKey } ?: CompanionNavItems.first()
+    val closeFocusRequester = remember { FocusRequester() }
 
     BoxWithConstraints(
         modifier = Modifier
@@ -239,14 +285,15 @@ private fun MaterialCompanionShell(
             horizontalArrangement = Arrangement.spacedBy(paneGap),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // Barra lateral fixa à esquerda (padrão MaterialSettingsSplitView: sem bordas inativas)
+            // Rail esquerda tonal (272.dp, 24.dp radius, sem bordas 1.dp duras)
             Column(
                 modifier = Modifier
                     .width(railWidth)
                     .fillMaxHeight()
                     .clip(panelShape)
                     .background(scheme.sheetSurface, panelShape)
-                    .padding(horizontal = 10.dp, vertical = if (isCompactHeight) 10.dp else 14.dp),
+                    .padding(horizontal = 10.dp, vertical = if (isCompactHeight) 10.dp else 14.dp)
+                    .focusGroup(),
                 verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 4.dp else 6.dp),
             ) {
                 SidebarBrandHeader(modifier = Modifier.padding(horizontal = 6.dp))
@@ -257,9 +304,11 @@ private fun MaterialCompanionShell(
                         .height(1.dp)
                         .background(scheme.dividerSubtle),
                 )
-                CompanionNavItems.forEach { item ->
+                CompanionNavItems.forEachIndexed { index, item ->
                     val selected = item.key == activeTabKey
                     val itemRequester = sidebarFocusRequesters[item.key]
+                    val prevRequester = CompanionNavItems.getOrNull(index - 1)?.let { sidebarFocusRequesters[it.key] }
+                    val nextRequester = CompanionNavItems.getOrNull(index + 1)?.let { sidebarFocusRequesters[it.key] }
                     MaterialSidebarNavRow(
                         navKey = item.key,
                         label = stringResource(item.labelRes),
@@ -268,6 +317,8 @@ private fun MaterialCompanionShell(
                         selected = selected,
                         navDebouncer = navDebouncer,
                         onSelect = { onSelectTabKey(item.key) },
+                        prevRequester = prevRequester,
+                        nextRequester = nextRequester ?: closeFocusRequester,
                         activeContentFocusRequester = if (selected) activeContentFocusRequester else null,
                         modifier = if (itemRequester != null) {
                             Modifier.focusRequester(itemRequester)
@@ -279,20 +330,21 @@ private fun MaterialCompanionShell(
                 Spacer(modifier = Modifier.weight(1f))
                 SidebarStatusFooter(
                     state = state,
-                    isNothing = false,
-                    isGlass = false,
                     navDebouncer = navDebouncer,
+                    closeFocusRequester = closeFocusRequester,
+                    upFocusRequester = CompanionNavItems.lastOrNull()?.let { sidebarFocusRequesters[it.key] },
                     onClose = onClose,
                 )
             }
 
-            // Painel tonal direito com cabeçalho + divisor 1.dp + área de conteúdo
+            // Painel tonal direito (24.dp radius, cabeçalho 26.sp Bold, sem bordas 1.dp duras)
             Column(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
                     .clip(panelShape)
-                    .background(scheme.sheetSurface, panelShape),
+                    .background(scheme.sheetSurface, panelShape)
+                    .focusGroup(),
             ) {
                 Column(
                     modifier = Modifier
@@ -307,8 +359,12 @@ private fun MaterialCompanionShell(
                         text = stringResource(activeItem.labelRes),
                         style = MaterialTheme.typography.headlineSmall.copy(
                             fontFamily = scheme.headlineFont,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = if (isCompactHeight) 20.sp else 24.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = if (isCompactHeight) {
+                                20.sp
+                            } else {
+                                CompanionShellMetrics.MATERIAL_HEADER_FONT_SIZE_SP.sp
+                            },
                         ),
                         color = scheme.onSurface,
                         maxLines = 1,
@@ -345,151 +401,247 @@ private fun GlassCompanionShell(
     onClose: () -> Unit,
     sidebarFocusRequesters: Map<String, FocusRequester>,
     activeContentFocusRequester: FocusRequester,
+    isInlineUpdatesOpen: Boolean,
     navDebouncer: FocusSelectionDebouncer,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val scheme = LocalPureGVisualScheme.current
     val ultraLight = LocalUltraLightMode.current
-    val panelRadius = CompanionShellMetrics.GLASS_PANEL_RADIUS
-    val activeItem = CompanionNavItems.firstOrNull { it.key == activeTabKey } ?: CompanionNavItems.first()
+    val sheetRadius = CompanionShellMetrics.GLASS_SHEET_RADIUS
+    val closeFocusRequester = remember { FocusRequester() }
+    val adbConnected = state.adbStatus == AdbConnectionStatus.CONNECTED
 
     val backdropBrush = if (scheme.isDay) {
         Brush.linearGradient(
-            listOf(Color(0xFFEEF1F5), Color(0xFFF6F8FB), Color(0xFFE9EDF3)),
+            listOf(Color(0xFFDCE6F4), Color(0xFFEEF3FA), Color(0xFFCFE0F2)),
         )
     } else {
         Brush.linearGradient(
-            listOf(Color(0xFF0A0D12), Color(0xFF11151E), Color(0xFF0C0F16)),
+            listOf(Color(0xFF070B12), Color(0xFF101829), Color(0xFF0A101B)),
         )
     }
+    val glowColor = if (scheme.isDay) Color(0x40FFFFFF) else Color(0x287DD3FC)
 
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(backdropBrush)
-            .padding(
-                horizontal = CompanionShellMetrics.OUTER_PADDING_HORIZONTAL,
-                vertical = CompanionShellMetrics.OUTER_PADDING_VERTICAL,
-            ),
+            .background(backdropBrush),
+        contentAlignment = Alignment.Center,
     ) {
+        // Realce atmosférico sutil sob a folha flutuante de vidro puro
+        if (!ultraLight) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(glowColor, Color.Transparent),
+                        ),
+                    ),
+            )
+        }
+
         val isCompactWidth = maxWidth < CompanionShellMetrics.COMPACT_WIDTH_BREAKPOINT
         val isCompactHeight = maxHeight < CompanionShellMetrics.COMPACT_HEIGHT_BREAKPOINT
-        val railWidth = if (isCompactWidth) {
-            CompanionShellMetrics.GLASS_RAIL_WIDTH_COMPACT
-        } else {
-            CompanionShellMetrics.GLASS_RAIL_WIDTH
-        }
-        val paneGap = if (isCompactWidth) {
-            CompanionShellMetrics.GLASS_PANE_GAP_COMPACT
-        } else {
-            CompanionShellMetrics.GLASS_PANE_GAP
-        }
+        val horizontalOuterPadding = if (isCompactWidth) 16.dp else 32.dp
+        val verticalOuterPadding = if (isCompactHeight) 14.dp else CompanionShellMetrics.OUTER_PADDING_VERTICAL
 
-        Row(
-            modifier = Modifier.fillMaxSize(),
-            horizontalArrangement = Arrangement.spacedBy(paneGap),
-            verticalAlignment = Alignment.Top,
+        // Folha única de vidro translúcido flutuante (28.dp radius, 780–840.dp centrada com margem visível)
+        Column(
+            modifier = Modifier
+                .padding(horizontal = horizontalOuterPadding, vertical = verticalOuterPadding)
+                .widthIn(max = CompanionShellMetrics.GLASS_SHEET_MAX_WIDTH)
+                .fillMaxWidth()
+                .fillMaxHeight()
+                .tvGlassSurface(
+                    baseColor = scheme.sheetSurface,
+                    specularColor = scheme.glassTopSpecular,
+                    borderColor = scheme.sheetBorder,
+                    cornerRadius = sheetRadius,
+                    ultraLight = ultraLight,
+                )
+                .padding(
+                    horizontal = if (isCompactWidth) 12.dp else 18.dp,
+                    vertical = if (isCompactHeight) 10.dp else 14.dp,
+                ),
+            verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 8.dp else 10.dp),
         ) {
-            // Rail lateral flutuante em vidro cristalino (padrão GlassSettingsScreen: pílulas 999.dp)
-            Column(
+            // Barra superior interna: 4 tabs pill compactas + cápsula discreta de estado + fechar
+            Row(
                 modifier = Modifier
-                    .width(railWidth)
-                    .fillMaxHeight()
-                    .tvGlassSurface(
-                        baseColor = scheme.sheetSurface,
-                        specularColor = scheme.glassTopSpecular,
-                        borderColor = scheme.sheetBorder,
-                        cornerRadius = panelRadius,
-                        ultraLight = ultraLight,
-                    )
-                    .padding(horizontal = 10.dp, vertical = if (isCompactHeight) 10.dp else 14.dp),
-                verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 4.dp else 6.dp),
+                    .fillMaxWidth()
+                    .focusProperties {
+                        if (isInlineUpdatesOpen) {
+                            canFocus = false
+                        }
+                    }
+                    .focusGroup(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                SidebarBrandHeader(modifier = Modifier.padding(horizontal = 4.dp))
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 4.dp)
-                        .height(1.dp)
-                        .background(scheme.dividerSubtle),
-                )
-                CompanionNavItems.forEach { item ->
-                    val selected = item.key == activeTabKey
-                    val itemRequester = sidebarFocusRequesters[item.key]
-                    GlassSidebarNavPill(
-                        navKey = item.key,
-                        label = stringResource(item.labelRes),
-                        iconRes = item.iconRes,
-                        iconVector = item.iconVector,
-                        selected = selected,
-                        navDebouncer = navDebouncer,
-                        onSelect = { onSelectTabKey(item.key) },
-                        activeContentFocusRequester = if (selected) activeContentFocusRequester else null,
-                        modifier = if (itemRequester != null) {
-                            Modifier.focusRequester(itemRequester)
-                        } else {
-                            Modifier
-                        },
-                    )
+                Row(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CompanionNavItems.forEachIndexed { index, item ->
+                        val selected = item.key == activeTabKey
+                        val itemRequester = sidebarFocusRequesters[item.key]
+                        val prevRequester = CompanionNavItems.getOrNull(index - 1)?.let { sidebarFocusRequesters[it.key] }
+                        val nextRequester = CompanionNavItems.getOrNull(index + 1)?.let { sidebarFocusRequesters[it.key] }
+                        GlassTopNavPill(
+                            navKey = item.key,
+                            label = stringResource(item.labelRes),
+                            iconRes = item.iconRes,
+                            iconVector = item.iconVector,
+                            selected = selected,
+                            navDebouncer = navDebouncer,
+                            onSelect = { onSelectTabKey(item.key) },
+                            prevRequester = prevRequester,
+                            nextRequester = nextRequester ?: closeFocusRequester,
+                            downFocusRequester = activeContentFocusRequester,
+                            modifier = if (itemRequester != null) {
+                                Modifier.focusRequester(itemRequester)
+                            } else {
+                                Modifier
+                            },
+                        )
+                    }
                 }
-                Spacer(modifier = Modifier.weight(1f))
-                SidebarStatusFooter(
-                    state = state,
-                    isNothing = false,
-                    isGlass = true,
-                    navDebouncer = navDebouncer,
-                    onClose = onClose,
-                )
+
+                // Cápsula discreta de estado (Launcher OK + ADB)
+                Row(
+                    modifier = Modifier
+                        .clip(TvFocusDefaults.PureGPillShape)
+                        .background(
+                            if (scheme.isDay) Color(0x99FFFFFF) else Color(0x47182030),
+                            TvFocusDefaults.PureGPillShape,
+                        )
+                        .border(1.dp, scheme.sheetBorder, TvFocusDefaults.PureGPillShape)
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (state.verifiedLauncherPackage != null) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .background(
+                                        CompanionNothingChrome.resolveLauncherStatusDotColor(scheme),
+                                        CircleShape,
+                                    ),
+                            )
+                            Text(
+                                text = stringResource(R.string.companion_launcher_short_ok),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = scheme.labelFont,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium,
+                                ),
+                                color = scheme.onSurface,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .background(
+                                    CompanionNothingChrome.resolveAdbStatusDotColor(scheme, adbConnected),
+                                    CircleShape,
+                                ),
+                        )
+                        Text(
+                            text = if (adbConnected) {
+                                stringResource(R.string.companion_adb_short_connected)
+                            } else {
+                                stringResource(R.string.companion_adb_short_disconnected)
+                            },
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = scheme.labelFont,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                            ),
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
+                }
+
+                // Botão compacto fechar em pílula
+                var closeFocused by remember { mutableStateOf(false) }
+                Surface(
+                    onClick = onClose,
+                    modifier = Modifier
+                        .size(CompanionShellMetrics.GLASS_NAV_MIN_HEIGHT)
+                        .focusRequester(closeFocusRequester)
+                        .onFocusChanged {
+                            closeFocused = it.isFocused
+                            if (it.isFocused) navDebouncer.cancel()
+                        }
+                        .focusProperties {
+                            up = FocusRequester.Cancel
+                            down = activeContentFocusRequester
+                            left = CompanionNavItems.lastOrNull()?.let { sidebarFocusRequesters[it.key] }
+                                ?: FocusRequester.Cancel
+                            right = FocusRequester.Cancel
+                        },
+                    shape = ClickableSurfaceDefaults.shape(shape = TvFocusDefaults.PureGPillShape),
+                    colors = ClickableSurfaceDefaults.colors(
+                        containerColor = if (scheme.isDay) Color(0x8AFFFFFF) else Color(0x3D182030),
+                        contentColor = scheme.onSurfaceVariant,
+                        focusedContainerColor = scheme.itemFocusedBg,
+                        focusedContentColor = scheme.itemFocusedText,
+                        pressedContainerColor = scheme.itemFocusedBg,
+                        pressedContentColor = scheme.itemFocusedText,
+                    ),
+                    border = ClickableSurfaceDefaults.border(
+                        border = Border(BorderStroke(1.dp, scheme.sheetBorder), shape = TvFocusDefaults.PureGPillShape),
+                        focusedBorder = Border(
+                            BorderStroke(scheme.focusBorderWidth, scheme.focusRingColor),
+                            shape = TvFocusDefaults.PureGPillShape,
+                        ),
+                    ),
+                    scale = ClickableSurfaceDefaults.scale(
+                        focusedScale = if (ultraLight) 1.0f else scheme.focusScaleLine,
+                    ),
+                    glow = ClickableSurfaceDefaults.glow(glow = Glow.None, focusedGlow = Glow.None),
+                ) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = stringResource(R.string.app_menu_close),
+                            tint = if (closeFocused) scheme.itemFocusedText else scheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
             }
 
-            // Painel direito em vidro cristalino (padrão GlassSettingsScreen)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(scheme.dividerSubtle),
+            )
+
+            // Conteúdo amplo da folha única (5 abas de Limpar e Monitor sem corte)
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxHeight()
-                    .tvGlassSurface(
-                        baseColor = scheme.sheetSurface,
-                        specularColor = scheme.glassTopSpecular,
-                        borderColor = scheme.sheetBorder,
-                        cornerRadius = panelRadius,
-                        ultraLight = ultraLight,
-                    )
-                    .padding(vertical = if (isCompactHeight) 10.dp else 16.dp),
-                verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 8.dp else 12.dp),
-            ) {
-                Text(
-                    text = stringResource(activeItem.labelRes),
-                    style = MaterialTheme.typography.headlineSmall.copy(
-                        fontFamily = scheme.headlineFont,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = if (isCompactHeight) 20.sp else 24.sp,
-                    ),
-                    color = scheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(
-                        horizontal = if (isCompactWidth) 16.dp else 24.dp,
-                    ),
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = if (isCompactWidth) 16.dp else 24.dp)
-                        .height(1.dp)
-                        .background(scheme.dividerSubtle),
-                )
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .padding(
-                            horizontal = if (isCompactWidth) 12.dp else 20.dp,
-                            vertical = 4.dp,
-                        ),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    content = content,
-                )
-            }
+                    .fillMaxWidth()
+                    .focusGroup(),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                content = content,
+            )
         }
     }
 }
@@ -502,12 +654,16 @@ private fun NothingCompanionShell(
     onClose: () -> Unit,
     sidebarFocusRequesters: Map<String, FocusRequester>,
     activeContentFocusRequester: FocusRequester,
+    isInlineUpdatesOpen: Boolean,
     navDebouncer: FocusSelectionDebouncer,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val scheme = LocalPureGVisualScheme.current
     val panelShape = RoundedCornerShape(CompanionShellMetrics.NOTHING_PANEL_RADIUS)
-    val nothingRed = Color(0xFFD71921)
+    val nothingRed = CompanionNothingChrome.NOTHING_ACCENT_RED
+    val adbConnected = state.adbStatus == AdbConnectionStatus.CONNECTED
+    val closeFocusRequester = remember { FocusRequester() }
+    val ultraLight = LocalUltraLightMode.current
 
     BoxWithConstraints(
         modifier = Modifier
@@ -517,27 +673,26 @@ private fun NothingCompanionShell(
                 horizontal = CompanionShellMetrics.OUTER_PADDING_HORIZONTAL,
                 vertical = CompanionShellMetrics.OUTER_PADDING_VERTICAL,
             ),
+        contentAlignment = Alignment.Center,
     ) {
         val isCompactWidth = maxWidth < CompanionShellMetrics.COMPACT_WIDTH_BREAKPOINT
         val isCompactHeight = maxHeight < CompanionShellMetrics.COMPACT_HEIGHT_BREAKPOINT
-        val railWidth = if (isCompactWidth) {
-            CompanionShellMetrics.NOTHING_RAIL_WIDTH_COMPACT
-        } else {
-            CompanionShellMetrics.NOTHING_RAIL_WIDTH
-        }
 
+        // Sinal Zero (Ideia 3): painel único sólido mate até 864.dp, zero grelha dot-matrix.
         Column(
             modifier = Modifier
-                .fillMaxSize()
+                .widthIn(max = CompanionShellMetrics.NOTHING_CONTENT_MAX_WIDTH)
+                .fillMaxWidth()
+                .fillMaxHeight()
                 .clip(panelShape)
                 .background(scheme.sheetSurface, panelShape)
                 .border(BorderStroke(1.dp, scheme.sheetBorder), panelShape)
                 .padding(
-                    horizontal = if (isCompactWidth) 12.dp else 16.dp,
+                    horizontal = if (isCompactWidth) 14.dp else 20.dp,
                     vertical = if (isCompactHeight) 10.dp else 14.dp,
                 ),
         ) {
-            // Cabeçalho técnico Nothing OS (espelho de NothingSectionHeader)
+            // Cabeçalho técnico compacto: título + estado Launcher OK & ADB em Spline Sans Mono
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -545,108 +700,204 @@ private fun NothingCompanionShell(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f),
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(10.dp)
+                            .size(8.dp)
                             .background(nothingRed, CircleShape),
                     )
                     Text(
                         text = "PUREG CLEAN DEBLOAT // v${BuildConfig.VERSION_NAME}",
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontFamily = scheme.headlineFont,
-                            fontSize = 18.sp,
-                            lineHeight = 22.sp,
+                            fontSize = if (isCompactWidth) 13.sp else 15.sp,
+                            lineHeight = 19.sp,
                             fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.0.sp,
+                            letterSpacing = 0.8.sp,
+                            fontFeatureSettings = "tnum",
                         ),
                         color = scheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Text(
-                    text = stringResource(CompanionNothingChrome.modeLabelRes(scheme.isDay)),
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontFamily = scheme.labelFont,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Medium,
-                        letterSpacing = 0.6.sp,
-                        fontFeatureSettings = "tnum",
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    if (state.verifiedLauncherPackage != null) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .background(
+                                        CompanionNothingChrome.resolveLauncherStatusDotColor(scheme),
+                                        CircleShape,
+                                    ),
+                            )
+                            Text(
+                                text = stringResource(R.string.companion_launcher_short_ok).uppercase(),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = scheme.labelFont,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.4.sp,
+                                ),
+                                color = scheme.onSurface,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .background(
+                                    CompanionNothingChrome.resolveAdbStatusDotColor(scheme, adbConnected),
+                                    CircleShape,
+                                ),
+                        )
+                        Text(
+                            text = "ADB ${CompanionNothingChrome.formatTabularState(adbConnected)}",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = scheme.labelFont,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFeatureSettings = "tnum",
+                                letterSpacing = 0.4.sp,
+                            ),
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(if (isCompactHeight) 6.dp else 10.dp))
+
+            // Tabs horizontais secas 01–04 com hairline 2.dp #D71921 sob a aba ativa
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusProperties {
+                        if (isInlineUpdatesOpen) {
+                            canFocus = false
+                        }
+                    }
+                    .focusGroup(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CompanionNavItems.forEachIndexed { index, item ->
+                    val selected = item.key == activeTabKey
+                    val itemRequester = sidebarFocusRequesters[item.key]
+                    val prevRequester = CompanionNavItems.getOrNull(index - 1)?.let { sidebarFocusRequesters[it.key] }
+                    val nextRequester = CompanionNavItems.getOrNull(index + 1)?.let { sidebarFocusRequesters[it.key] }
+                    NothingTopTab(
+                        navKey = item.key,
+                        indexLabel = item.indexLabel,
+                        label = stringResource(item.labelRes).uppercase(),
+                        selected = selected,
+                        accentRed = nothingRed,
+                        navDebouncer = navDebouncer,
+                        onSelect = { onSelectTabKey(item.key) },
+                        prevRequester = prevRequester,
+                        nextRequester = nextRequester ?: closeFocusRequester,
+                        downFocusRequester = activeContentFocusRequester,
+                        modifier = Modifier
+                            .weight(1f)
+                            .then(
+                                if (itemRequester != null) {
+                                    Modifier.focusRequester(itemRequester)
+                                } else {
+                                    Modifier
+                                },
+                            ),
+                    )
+                }
+
+                // Botão compacto fechar no extremo direito da barra 01–04
+                val closeShape = RoundedCornerShape(CompanionShellMetrics.NOTHING_CHIP_RADIUS)
+                var closeFocused by remember { mutableStateOf(false) }
+                Surface(
+                    onClick = onClose,
+                    modifier = Modifier
+                        .heightIn(min = CompanionShellMetrics.NOTHING_TAB_MIN_HEIGHT)
+                        .focusRequester(closeFocusRequester)
+                        .onFocusChanged {
+                            closeFocused = it.isFocused
+                            if (it.isFocused) navDebouncer.cancel()
+                        }
+                        .focusProperties {
+                            up = FocusRequester.Cancel
+                            down = activeContentFocusRequester
+                            left = CompanionNavItems.lastOrNull()?.let { sidebarFocusRequesters[it.key] }
+                                ?: FocusRequester.Cancel
+                            right = FocusRequester.Cancel
+                        },
+                    shape = ClickableSurfaceDefaults.shape(shape = closeShape),
+                    colors = ClickableSurfaceDefaults.colors(
+                        containerColor = scheme.surfaceContainer.copy(alpha = if (scheme.isDay) 1f else 0.45f),
+                        contentColor = scheme.onSurfaceVariant,
+                        focusedContainerColor = scheme.itemFocusedBg,
+                        focusedContentColor = scheme.itemFocusedText,
+                        pressedContainerColor = scheme.itemFocusedBg,
+                        pressedContentColor = scheme.itemFocusedText,
                     ),
-                    color = scheme.onSurfaceVariant,
-                    maxLines = 1,
-                )
+                    border = ClickableSurfaceDefaults.border(
+                        border = Border(BorderStroke(1.dp, scheme.sheetBorder), shape = closeShape),
+                        focusedBorder = Border(
+                            BorderStroke(scheme.focusBorderWidth, scheme.itemFocusedBorder),
+                            shape = closeShape,
+                        ),
+                    ),
+                    scale = ClickableSurfaceDefaults.scale(
+                        focusedScale = if (ultraLight) 1.0f else scheme.focusScaleLine,
+                    ),
+                    glow = ClickableSurfaceDefaults.glow(glow = Glow.None, focusedGlow = Glow.None),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = stringResource(R.string.app_menu_close),
+                            tint = if (closeFocused) scheme.itemFocusedText else scheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
             }
 
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 8.dp)
+                    .padding(vertical = 10.dp)
                     .height(1.dp)
                     .background(scheme.dividerSubtle),
             )
 
-            // Corpo modular 2 colunas (rail técnico 01-04 + divisor 1.dp + painel de detalhe)
-            Row(
+            // Painel único de conteúdo abaixo a largura total (até 864.dp)
+            Column(
                 modifier = Modifier
+                    .fillMaxWidth()
                     .weight(1f)
-                    .fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(if (isCompactWidth) 8.dp else 12.dp),
-            ) {
-                Column(
-                    modifier = Modifier
-                        .width(railWidth)
-                        .fillMaxHeight()
-                        .padding(horizontal = 8.dp, vertical = if (isCompactHeight) 6.dp else 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 4.dp else 5.dp),
-                ) {
-                    CompanionNavItems.forEach { item ->
-                        val selected = item.key == activeTabKey
-                        val itemRequester = sidebarFocusRequesters[item.key]
-                        NothingNavRow(
-                            navKey = item.key,
-                            indexLabel = item.indexLabel,
-                            label = stringResource(item.labelRes).uppercase(),
-                            selected = selected,
-                            accentRed = nothingRed,
-                            navDebouncer = navDebouncer,
-                            onSelect = { onSelectTabKey(item.key) },
-                            activeContentFocusRequester = if (selected) activeContentFocusRequester else null,
-                            modifier = if (itemRequester != null) {
-                                Modifier.focusRequester(itemRequester)
-                            } else {
-                                Modifier
-                            },
-                        )
-                    }
-                    Spacer(modifier = Modifier.weight(1f))
-                    SidebarStatusFooter(
-                        state = state,
-                        isNothing = true,
-                        isGlass = false,
-                        navDebouncer = navDebouncer,
-                        onClose = onClose,
-                    )
-                }
-
-                Box(
-                    modifier = Modifier
-                        .fillMaxHeight()
-                        .width(1.dp)
-                        .background(scheme.dividerSubtle),
-                )
-
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .padding(horizontal = 8.dp, vertical = if (isCompactHeight) 6.dp else 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    content = content,
-                )
-            }
+                    .focusGroup(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                content = content,
+            )
 
             // Rodapé técnico Nothing OS (espelho de NothingSettingsScreen)
             Box(
@@ -666,8 +917,21 @@ private fun NothingCompanionShell(
                     text = stringResource(R.string.companion_nothing_footer_nav),
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontFamily = scheme.labelFont,
-                        fontSize = 10.sp,
-                        letterSpacing = 0.6.sp,
+                        fontSize = 11.sp,
+                        letterSpacing = 0.5.sp,
+                        fontFeatureSettings = "tnum",
+                    ),
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+                Spacer(modifier = Modifier.weight(1f))
+                Text(
+                    text = stringResource(CompanionNothingChrome.modeLabelRes(scheme.isDay)),
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontFamily = scheme.labelFont,
+                        fontSize = 11.sp,
+                        letterSpacing = 0.5.sp,
+                        fontFeatureSettings = "tnum",
                     ),
                     color = scheme.onSurfaceVariant,
                     maxLines = 1,
@@ -677,8 +941,9 @@ private fun NothingCompanionShell(
                     text = stringResource(R.string.companion_nothing_footer_back),
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontFamily = scheme.labelFont,
-                        fontSize = 10.sp,
-                        letterSpacing = 0.6.sp,
+                        fontSize = 11.sp,
+                        letterSpacing = 0.5.sp,
+                        fontFeatureSettings = "tnum",
                     ),
                     color = scheme.onSurfaceVariant,
                     maxLines = 1,
@@ -693,6 +958,7 @@ private fun SidebarBrandHeader(
     modifier: Modifier = Modifier,
 ) {
     val scheme = LocalPureGVisualScheme.current
+    val badgeShape = if (scheme.profile.isMaterial) CircleShape else RoundedCornerShape(10.dp)
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -702,8 +968,8 @@ private fun SidebarBrandHeader(
     ) {
         Box(
             modifier = Modifier
-                .size(36.dp)
-                .clip(RoundedCornerShape(10.dp))
+                .size(CompanionShellMetrics.MATERIAL_ICON_CIRCLE_SIZE)
+                .clip(badgeShape)
                 .background(
                     Brush.linearGradient(
                         listOf(Color(0xFF3359D4), Color(0xFF4F118C), Color(0xFFF420A6)),
@@ -752,12 +1018,14 @@ private fun MaterialSidebarNavRow(
     selected: Boolean,
     navDebouncer: FocusSelectionDebouncer,
     onSelect: () -> Unit,
+    prevRequester: FocusRequester?,
+    nextRequester: FocusRequester?,
     activeContentFocusRequester: FocusRequester?,
     modifier: Modifier = Modifier,
 ) {
     val scheme = LocalPureGVisualScheme.current
     val ultraLight = LocalUltraLightMode.current
-    val rowShape = RoundedCornerShape(scheme.cardRadius)
+    val rowShape = RoundedCornerShape(CompanionShellMetrics.MATERIAL_ROW_RADIUS)
     var isFocused by remember { mutableStateOf(false) }
 
     val iconTint = when {
@@ -785,9 +1053,10 @@ private fun MaterialSidebarNavRow(
                 onSelect = onSelect,
             )
             .focusProperties {
-                if (activeContentFocusRequester != null) {
-                    right = activeContentFocusRequester
-                }
+                up = prevRequester ?: FocusRequester.Cancel
+                down = nextRequester ?: FocusRequester.Cancel
+                left = FocusRequester.Cancel
+                right = activeContentFocusRequester ?: FocusRequester.Cancel
             },
         shape = SelectableSurfaceDefaults.shape(shape = rowShape),
         colors = SelectableSurfaceDefaults.colors(
@@ -860,7 +1129,7 @@ private fun MaterialSidebarNavRow(
 }
 
 @Composable
-private fun GlassSidebarNavPill(
+private fun GlassTopNavPill(
     navKey: String,
     label: String,
     @DrawableRes iconRes: Int?,
@@ -868,7 +1137,9 @@ private fun GlassSidebarNavPill(
     selected: Boolean,
     navDebouncer: FocusSelectionDebouncer,
     onSelect: () -> Unit,
-    activeContentFocusRequester: FocusRequester?,
+    prevRequester: FocusRequester?,
+    nextRequester: FocusRequester?,
+    downFocusRequester: FocusRequester,
     modifier: Modifier = Modifier,
 ) {
     val scheme = LocalPureGVisualScheme.current
@@ -886,7 +1157,7 @@ private fun GlassSidebarNavPill(
         selected = selected,
         onClick = { navDebouncer.confirmNow(onSelect) },
         modifier = modifier
-            .fillMaxWidth()
+            .heightIn(min = CompanionShellMetrics.GLASS_NAV_MIN_HEIGHT)
             .autoSelectOnFocus(
                 debouncer = navDebouncer,
                 key = navKey,
@@ -895,9 +1166,10 @@ private fun GlassSidebarNavPill(
                 onSelect = onSelect,
             )
             .focusProperties {
-                if (activeContentFocusRequester != null) {
-                    right = activeContentFocusRequester
-                }
+                up = FocusRequester.Cancel
+                down = downFocusRequester
+                left = prevRequester ?: FocusRequester.Cancel
+                right = nextRequester ?: FocusRequester.Cancel
             },
         shape = SelectableSurfaceDefaults.shape(shape = pillShape),
         colors = SelectableSurfaceDefaults.colors(
@@ -915,9 +1187,9 @@ private fun GlassSidebarNavPill(
             pressedSelectedContentColor = scheme.itemFocusedText,
         ),
         border = SelectableSurfaceDefaults.border(
-            border = Border.None,
+            border = Border(BorderStroke(1.dp, scheme.sheetBorder), shape = pillShape),
             selectedBorder = Border(
-                BorderStroke(1.dp, scheme.focusRingColor.copy(alpha = 0.45f)),
+                BorderStroke(1.dp, scheme.focusRingColor.copy(alpha = 0.6f)),
                 shape = pillShape,
             ),
             focusedBorder = Border(
@@ -936,44 +1208,41 @@ private fun GlassSidebarNavPill(
         ),
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 12.dp),
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             when {
                 iconVector != null -> Icon(
                     imageVector = iconVector,
                     contentDescription = null,
                     tint = ink,
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(15.dp),
                 )
                 iconRes != null -> Icon(
                     painter = painterResource(id = iconRes),
                     contentDescription = null,
                     tint = ink,
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(15.dp),
                 )
             }
             Text(
                 text = label,
-                style = MaterialTheme.typography.titleMedium.copy(
+                style = MaterialTheme.typography.labelMedium.copy(
                     fontFamily = scheme.headlineFont,
                     fontWeight = if (selected || isFocused) FontWeight.SemiBold else FontWeight.Medium,
-                    fontSize = 14.sp,
+                    fontSize = 12.sp,
                 ),
                 color = ink,
-                maxLines = 2,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
             )
         }
     }
 }
 
 @Composable
-private fun NothingNavRow(
+private fun NothingTopTab(
     navKey: String,
     indexLabel: String,
     label: String,
@@ -981,7 +1250,9 @@ private fun NothingNavRow(
     accentRed: Color,
     navDebouncer: FocusSelectionDebouncer,
     onSelect: () -> Unit,
-    activeContentFocusRequester: FocusRequester?,
+    prevRequester: FocusRequester?,
+    nextRequester: FocusRequester?,
+    downFocusRequester: FocusRequester,
     modifier: Modifier = Modifier,
 ) {
     val scheme = LocalPureGVisualScheme.current
@@ -993,8 +1264,7 @@ private fun NothingNavRow(
         selected = selected,
         onClick = { navDebouncer.confirmNow(onSelect) },
         modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = CompanionShellMetrics.NOTHING_NAV_MIN_HEIGHT)
+            .heightIn(min = CompanionShellMetrics.NOTHING_TAB_MIN_HEIGHT)
             .autoSelectOnFocus(
                 debouncer = navDebouncer,
                 key = navKey,
@@ -1003,16 +1273,17 @@ private fun NothingNavRow(
                 onSelect = onSelect,
             )
             .focusProperties {
-                if (activeContentFocusRequester != null) {
-                    right = activeContentFocusRequester
-                }
+                up = FocusRequester.Cancel
+                down = downFocusRequester
+                left = prevRequester ?: FocusRequester.Cancel
+                right = nextRequester ?: FocusRequester.Cancel
             },
         shape = SelectableSurfaceDefaults.shape(shape = itemShape),
         colors = SelectableSurfaceDefaults.colors(
-            containerColor = scheme.surfaceContainer.copy(alpha = if (scheme.isDay) 1f else 0.55f),
-            contentColor = scheme.onSurface,
-            selectedContainerColor = scheme.itemSelectedBg,
-            selectedContentColor = scheme.itemSelectedText,
+            containerColor = scheme.surfaceContainer.copy(alpha = if (scheme.isDay) 1f else 0.45f),
+            contentColor = scheme.onSurfaceVariant,
+            selectedContainerColor = scheme.surfaceContainerHigh,
+            selectedContentColor = scheme.onSurface,
             focusedContainerColor = scheme.itemFocusedBg,
             focusedContentColor = scheme.itemFocusedText,
             focusedSelectedContainerColor = scheme.itemFocusedBg,
@@ -1023,21 +1294,14 @@ private fun NothingNavRow(
             pressedSelectedContentColor = scheme.itemFocusedText,
         ),
         border = SelectableSurfaceDefaults.border(
-            border = if (scheme.isDay) {
-                Border(BorderStroke(1.dp, scheme.surfaceContainerHigh), shape = itemShape)
-            } else {
-                Border.None
-            },
-            selectedBorder = Border(
-                border = BorderStroke(1.dp, accentRed),
-                shape = itemShape,
-            ),
+            border = Border(BorderStroke(1.dp, scheme.sheetBorder), shape = itemShape),
+            selectedBorder = Border(BorderStroke(1.dp, accentRed), shape = itemShape),
             focusedBorder = Border(
-                border = BorderStroke(scheme.focusBorderWidth, scheme.itemFocusedBorder),
+                BorderStroke(scheme.focusBorderWidth, scheme.itemFocusedBorder),
                 shape = itemShape,
             ),
             focusedSelectedBorder = Border(
-                border = BorderStroke(scheme.focusBorderWidth, scheme.itemFocusedBorder),
+                BorderStroke(scheme.focusBorderWidth, scheme.itemFocusedBorder),
                 shape = itemShape,
             ),
         ),
@@ -1047,53 +1311,58 @@ private fun NothingNavRow(
             focusedSelectedScale = if (ultraLight) 1.0f else scheme.focusScaleLine,
         ),
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 9.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                .padding(horizontal = 8.dp, vertical = 7.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
-            Text(
-                text = indexLabel,
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontFamily = scheme.displayFont,
-                    fontSize = 15.sp,
-                    lineHeight = 19.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.8.sp,
-                ),
-                color = when {
-                    isFocused -> scheme.itemFocusedText
-                    selected -> scheme.itemSelectedText
-                    else -> scheme.onSurfaceVariant
-                },
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontFamily = scheme.headlineFont,
-                    fontSize = 14.sp,
-                    lineHeight = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.6.sp,
-                ),
-                color = when {
-                    isFocused -> scheme.itemFocusedText
-                    selected -> scheme.itemSelectedText
-                    else -> scheme.onSurface
-                },
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            if (selected || isFocused) {
-                Box(
-                    modifier = Modifier
-                        .size(6.dp)
-                        .background(accentRed, CircleShape),
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = indexLabel,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = scheme.labelFont,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFeatureSettings = "tnum",
+                    ),
+                    color = if (isFocused) scheme.itemFocusedText.copy(alpha = 0.72f) else scheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontFamily = scheme.headlineFont,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.4.sp,
+                    ),
+                    color = when {
+                        isFocused -> scheme.itemFocusedText
+                        selected -> scheme.onSurface
+                        else -> scheme.onSurfaceVariant
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
+            // Hairline 2.dp #D71921 sob a tab ativa
+            Box(
+                modifier = Modifier
+                    .width(24.dp)
+                    .height(CompanionShellMetrics.NOTHING_HAIRLINE_HEIGHT)
+                    .then(
+                        if (selected && !isFocused) {
+                            Modifier.background(accentRed)
+                        } else {
+                            Modifier
+                        },
+                    ),
+            )
         }
     }
 }
@@ -1101,9 +1370,9 @@ private fun NothingNavRow(
 @Composable
 private fun SidebarStatusFooter(
     state: CleanYourTvUiState,
-    isNothing: Boolean,
-    isGlass: Boolean,
     navDebouncer: FocusSelectionDebouncer,
+    closeFocusRequester: FocusRequester,
+    upFocusRequester: FocusRequester?,
     onClose: () -> Unit,
 ) {
     val scheme = LocalPureGVisualScheme.current
@@ -1114,11 +1383,7 @@ private fun SidebarStatusFooter(
     } else {
         stringResource(R.string.companion_adb_short_disconnected)
     }
-    val closeShape = when {
-        isGlass -> TvFocusDefaults.PureGPillShape
-        isNothing -> RoundedCornerShape(CompanionShellMetrics.NOTHING_CHIP_RADIUS)
-        else -> RoundedCornerShape(scheme.cardRadius)
-    }
+    val closeShape = RoundedCornerShape(CompanionShellMetrics.MATERIAL_ROW_RADIUS)
     var closeFocused by remember { mutableStateOf(false) }
 
     Column(
@@ -1141,7 +1406,10 @@ private fun SidebarStatusFooter(
             Box(
                 modifier = Modifier
                     .size(8.dp)
-                    .background(if (adbConnected) scheme.success else scheme.warning, CircleShape),
+                    .background(
+                        CompanionNothingChrome.resolveAdbStatusDotColor(scheme, adbConnected),
+                        CircleShape,
+                    ),
             )
             Text(
                 text = adbLabel,
@@ -1184,20 +1452,22 @@ private fun SidebarStatusFooter(
             onClick = onClose,
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = if (isNothing) 44.dp else 48.dp)
+                .heightIn(min = 48.dp)
+                .focusRequester(closeFocusRequester)
                 .onFocusChanged { focusState ->
                     closeFocused = focusState.isFocused
                     if (focusState.isFocused) {
                         navDebouncer.cancel()
                     }
+                }
+                .focusProperties {
+                    up = upFocusRequester ?: FocusRequester.Cancel
+                    down = FocusRequester.Cancel
+                    left = FocusRequester.Cancel
                 },
             shape = ClickableSurfaceDefaults.shape(shape = closeShape),
             colors = ClickableSurfaceDefaults.colors(
-                containerColor = if (scheme.profile.isMaterial || isGlass) {
-                    Color.Transparent
-                } else {
-                    scheme.surfaceContainer.copy(alpha = if (scheme.isDay) 1f else 0.55f)
-                },
+                containerColor = Color.Transparent,
                 contentColor = scheme.onSurfaceVariant,
                 focusedContainerColor = scheme.itemFocusedBg,
                 focusedContentColor = scheme.itemFocusedText,
@@ -1205,27 +1475,16 @@ private fun SidebarStatusFooter(
                 pressedContentColor = scheme.itemFocusedText,
             ),
             border = ClickableSurfaceDefaults.border(
-                border = if (isNothing && scheme.isDay) {
-                    Border(BorderStroke(1.dp, scheme.surfaceContainerHigh), shape = closeShape)
-                } else {
-                    Border.None
-                },
+                border = Border.None,
                 focusedBorder = Border(
-                    BorderStroke(
-                        scheme.focusBorderWidth,
-                        if (isGlass) scheme.focusRingColor else scheme.itemFocusedBorder,
-                    ),
+                    BorderStroke(scheme.focusBorderWidth, scheme.itemFocusedBorder),
                     shape = closeShape,
                 ),
             ),
             scale = ClickableSurfaceDefaults.scale(
                 focusedScale = if (ultraLight) 1.0f else scheme.focusScaleLine,
             ),
-            glow = if (scheme.profile.isMaterial || isNothing) {
-                ClickableSurfaceDefaults.glow(glow = Glow.None, focusedGlow = Glow.None)
-            } else {
-                TvFocusDefaults.cardGlow()
-            },
+            glow = ClickableSurfaceDefaults.glow(glow = Glow.None, focusedGlow = Glow.None),
         ) {
             Row(
                 modifier = Modifier
@@ -1241,15 +1500,11 @@ private fun SidebarStatusFooter(
                     modifier = Modifier.size(18.dp),
                 )
                 Text(
-                    text = if (isNothing) {
-                        stringResource(R.string.app_menu_close).uppercase()
-                    } else {
-                        stringResource(R.string.app_menu_close)
-                    },
+                    text = stringResource(R.string.app_menu_close),
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontFamily = scheme.headlineFont,
                         fontWeight = if (closeFocused) FontWeight.SemiBold else FontWeight.Medium,
-                        fontSize = if (isGlass || isNothing) 14.sp else 15.sp,
+                        fontSize = 15.sp,
                     ),
                     color = if (closeFocused) scheme.itemFocusedText else scheme.onSurfaceVariant,
                     maxLines = 1,

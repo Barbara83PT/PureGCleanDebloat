@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -179,10 +180,12 @@ fun PureGStatusPill(
             .padding(horizontal = 12.dp, vertical = 5.dp),
     ) {
         Text(
-            text = text,
+            text = if (scheme.profile.isNothing) text.uppercase() else text,
             style = MaterialTheme.typography.labelMedium.copy(
+                fontFamily = if (scheme.profile.isNothing) scheme.labelFont else scheme.bodyFont,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 12.sp,
+                fontFeatureSettings = if (scheme.profile.isNothing) "tnum" else null,
             ),
             color = contentColor,
             maxLines = maxLines,
@@ -219,8 +222,10 @@ fun PureGFilterChip(
         scale = TvFocusDefaults.chipScale(),
     ) {
         val isCompactNothing = compact && scheme.profile.isNothing
+        val isCompactMaterial = compact && scheme.profile.isMaterial
         val horizontalPadding = when {
             isCompactNothing -> 8.dp
+            isCompactMaterial -> 10.dp
             compact -> 12.dp
             else -> 16.dp
         }
@@ -229,7 +234,7 @@ fun PureGFilterChip(
             compact -> 8.dp
             else -> 9.dp
         }
-        val iconGap = if (isCompactNothing) 4.dp else 6.dp
+        val iconGap = if (isCompactNothing || isCompactMaterial) 4.dp else 6.dp
         Row(
             modifier = Modifier.padding(horizontal = horizontalPadding, vertical = verticalPadding),
             verticalAlignment = Alignment.CenterVertically,
@@ -238,6 +243,7 @@ fun PureGFilterChip(
             if (leadingIcon != null) {
                 val effectiveTint = when {
                     isFocused -> scheme.itemFocusedText
+                    selected && leadingIconTint != null -> scheme.itemSelectedText
                     leadingIconTint != null -> leadingIconTint
                     else -> LocalContentColor.current
                 }
@@ -245,15 +251,15 @@ fun PureGFilterChip(
                     imageVector = leadingIcon,
                     contentDescription = null,
                     tint = effectiveTint,
-                    modifier = Modifier.size(if (isCompactNothing) 14.dp else 15.dp),
+                    modifier = Modifier.size(if (isCompactNothing || isCompactMaterial) 14.dp else 15.dp),
                 )
             }
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelLarge.copy(
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                    fontSize = if (isCompactNothing) 12.sp else MaterialTheme.typography.labelLarge.fontSize,
-                    letterSpacing = if (isCompactNothing) 0.sp else MaterialTheme.typography.labelLarge.letterSpacing,
+                    fontSize = if (isCompactNothing || isCompactMaterial) 12.sp else MaterialTheme.typography.labelLarge.fontSize,
+                    letterSpacing = if (isCompactNothing || isCompactMaterial) 0.sp else MaterialTheme.typography.labelLarge.letterSpacing,
                 ),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -276,7 +282,13 @@ fun PureGSectionCard(
 ) {
     val scheme = LocalPureGVisualScheme.current
     val accent = accentColor ?: scheme.primary
-    val shape = RoundedCornerShape(scheme.cardRadius)
+    val sectionRadius = when {
+        scheme.profile.isMaterial -> 18.dp
+        scheme.profile.isGlass -> 22.dp
+        else -> scheme.cardRadius
+    }
+    val shape = RoundedCornerShape(sectionRadius)
+    val iconShape = if (scheme.profile.isMaterial) CircleShape else RoundedCornerShape(scheme.controlRadius)
     var isFocused by remember { mutableStateOf(false) }
 
     val content: @Composable () -> Unit = {
@@ -286,15 +298,14 @@ fun PureGSectionCard(
         } else {
             scheme.onSurfaceVariant
         }
-        val effectiveIconTint = when {
-            onClick != null && isFocused -> scheme.itemFocusedText
-            scheme.profile.isNothing -> scheme.onSurfaceVariant
-            else -> accent
-        }
+        val effectiveIconTint = scheme.iconBadgeIconTint(
+            accentColor = accent,
+            isFocused = onClick != null && isFocused,
+        )
         val effectiveIconBg = if (onClick != null && isFocused) {
             scheme.itemFocusedText.copy(alpha = 0.14f)
         } else {
-            effectiveIconTint.copy(alpha = 0.16f)
+            scheme.iconBadgeContainer
         }
 
         Row(
@@ -308,7 +319,7 @@ fun PureGSectionCard(
                 Box(
                     modifier = Modifier
                         .size(40.dp)
-                        .background(effectiveIconBg, RoundedCornerShape(scheme.controlRadius)),
+                        .background(effectiveIconBg, iconShape),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (iconRes != null) {
@@ -345,10 +356,23 @@ fun PureGSectionCard(
                         modifier = Modifier.weight(1f, fill = false),
                     )
                     if (badgeText != null) {
+                        val badgeBg = if (onClick != null && isFocused) {
+                            scheme.itemFocusedText.copy(alpha = 0.16f)
+                        } else if (scheme.profile.isNothing) {
+                            scheme.surfaceContainerHigh
+                        } else {
+                            accent.copy(alpha = 0.18f)
+                        }
+                        val badgeFg = when {
+                            onClick != null && isFocused -> scheme.itemFocusedText
+                            scheme.profile.isNothing -> scheme.onSurface
+                            scheme.profile.isGlass && scheme.isDay -> scheme.onSurface
+                            else -> accent
+                        }
                         PureGStatusPill(
                             text = badgeText,
-                            containerColor = accent.copy(alpha = 0.18f),
-                            contentColor = if (scheme.profile.isNothing) scheme.onSurface else accent,
+                            containerColor = badgeBg,
+                            contentColor = badgeFg,
                             modifier = Modifier.widthIn(max = 160.dp),
                         )
                     }
@@ -432,8 +456,13 @@ fun PureGActionRowCard(
     val scheme = LocalPureGVisualScheme.current
     val ultraLight = LocalUltraLightMode.current
     val accent = accentColor ?: scheme.primary
-    val rowRadius = if (scheme.profile.isGlass) 16.dp else scheme.chipRadius
+    val rowRadius = when {
+        scheme.profile.isMaterial -> 18.dp
+        scheme.profile.isGlass -> 16.dp
+        else -> scheme.chipRadius
+    }
     val shape = RoundedCornerShape(rowRadius)
+    val iconShape = if (scheme.profile.isMaterial) CircleShape else RoundedCornerShape(scheme.controlRadius)
     val focusBorderColor = if (scheme.profile.isGlass) scheme.focusRingColor else scheme.itemFocusedBorder
     var isFocused by remember { mutableStateOf(false) }
 
@@ -480,15 +509,14 @@ fun PureGActionRowCard(
     ) {
         val primaryTextColor = if (isFocused) scheme.itemFocusedText else scheme.onSurface
         val secondaryTextColor = if (isFocused) scheme.focusSubtext else scheme.onSurfaceVariant
-        val effectiveIconTint = when {
-            isFocused -> scheme.itemFocusedText
-            scheme.profile.isNothing -> scheme.onSurfaceVariant
-            else -> accent
-        }
+        val effectiveIconTint = scheme.iconBadgeIconTint(
+            accentColor = accent,
+            isFocused = isFocused,
+        )
         val effectiveIconBg = if (isFocused) {
             scheme.itemFocusedText.copy(alpha = 0.16f)
         } else {
-            effectiveIconTint.copy(alpha = 0.16f)
+            scheme.iconBadgeContainer
         }
         val pillBg = if (isFocused) scheme.itemFocusedText.copy(alpha = 0.16f) else scheme.surfaceContainerHigh
         val pillFg = when {
@@ -508,7 +536,7 @@ fun PureGActionRowCard(
                 Box(
                     modifier = Modifier
                         .size(40.dp)
-                        .background(effectiveIconBg, RoundedCornerShape(scheme.controlRadius)),
+                        .background(effectiveIconBg, iconShape),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (iconRes != null) {

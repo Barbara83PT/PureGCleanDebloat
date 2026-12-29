@@ -103,16 +103,60 @@ data class TvPureGVisualScheme(
     val focusAnimationDurationMs: Int = 140,
 ) {
     val success: Color
-        get() = if (profile.isGlass) Color(0xFF30D158) else Color(0xFF22C55E)
+        get() = when {
+            profile.isNothing -> if (isDay) Color(0xFF111114) else Color(0xFFF4F4F6)
+            profile.isGlass -> Color(0xFF30D158)
+            else -> Color(0xFF22C55E)
+        }
+
+    val onSuccess: Color
+        get() = when {
+            profile.isNothing -> if (isDay) Color(0xFFFFFFFF) else Color(0xFF111114)
+            else -> Color(0xFF052E16)
+        }
 
     val successContainer: Color
-        get() = if (isDay) Color(0x2422C55E) else Color(0xFF052E16)
+        get() = when {
+            profile.isNothing -> if (isDay) Color(0xFFE8E8EC) else Color(0xFF24242B)
+            isDay -> Color(0x2422C55E)
+            else -> Color(0xFF052E16)
+        }
 
     val onSuccessContainer: Color
-        get() = if (isDay) Color(0xFF052E16) else Color(0xFFC9F2DF)
+        get() = when {
+            profile.isNothing -> if (isDay) Color(0xFF111114) else Color(0xFFF4F4F6)
+            isDay -> Color(0xFF052E16)
+            else -> Color(0xFFC9F2DF)
+        }
 
     val warning: Color
-        get() = if (isDay) Color(0xFFC2410C) else Color(0xFFF59E0B)
+        get() = when {
+            profile.isNothing -> if (isDay) Color(0xFF111114) else Color(0xFFF4F4F6)
+            isDay -> Color(0xFFC2410C)
+            else -> Color(0xFFF59E0B)
+        }
+
+    val warningContainer: Color
+        get() = when {
+            profile.isNothing -> if (isDay) Color(0xFFE8E8EC) else Color(0xFF24242B)
+            isDay -> Color(0x24C2410C)
+            else -> Color(0xFF42221E)
+        }
+
+    val iconBadgeContainer: Color
+        get() = if (profile.isNothing) surfaceContainerHigh else primaryContainer
+
+    val iconBadgeTint: Color
+        get() = if (profile.isNothing) onSurface else onPrimaryContainer
+
+    /** Tinta legível para ícones semânticos sobre [iconBadgeContainer] nos 3 temas (Dia e Noite). */
+    fun iconBadgeIconTint(accentColor: Color, isFocused: Boolean = false): Color = when {
+        isFocused -> itemFocusedText
+        profile.isGlass || profile.isNothing -> iconBadgeTint
+        accentColor == primary -> iconBadgeTint
+        accentColor == success && isDay -> onSuccess
+        else -> accentColor
+    }
 
     /** Contentor de alerta/perigo com contraste WCAG AA garantido nos 3 temas (Dia e Noite). */
     val dangerContainer: Color
@@ -122,19 +166,27 @@ data class TvPureGVisualScheme(
     val onDangerContainer: Color
         get() = if (isDay) Color(0xFF991B1B) else Color(0xFFFCD34D)
 
-    /** Fundo recomendado para painéis/folhas (Material/Nothing opaco 0.95; Glass vidro neutro translúcido). */
+    /** Tinta legível de erro sobre cartões (garante WCAG AA >= 4.5:1 nos 6 esquemas). */
+    val readableErrorText: Color
+        get() = when {
+            profile.isNothing && !isDay -> onErrorContainer
+            profile.isGlass && isDay -> onDangerContainer
+            else -> error
+        }
+
+    /** Fundo recomendado para painéis/folhas alinhado a `ThemeSpec.kt` da PureG Launcher. */
     val sheetSurface: Color
         get() = when {
-            profile.isGlass && !isDay -> Color(0xA6141923)
-            profile.isGlass -> Color(0xCCFFFFFF)
+            profile.isGlass && !isDay -> Color(0x75121826)
+            profile.isGlass -> Color(0x9EFFFFFF)
             else -> surfaceContainerLow.copy(alpha = 0.95f)
         }
 
-    /** Fundo secundário para sub-cartões e superfícies em repouso. */
+    /** Fundo secundário para sub-cartões e superfícies em repouso (WCAG AA garantido). */
     val cardSurface: Color
         get() = when {
-            profile.isGlass && !isDay -> Color(0x991C222E)
-            profile.isGlass -> Color(0xE0F2F4F8)
+            profile.isGlass && !isDay -> Color(0x8A182030)
+            profile.isGlass -> Color(0xDBECEEF3)
             else -> surfaceContainer
         }
 
@@ -142,7 +194,7 @@ data class TvPureGVisualScheme(
     val sheetBorder: Color
         get() = when {
             profile.isGlass && !isDay -> Color(0x24FFFFFF)
-            profile.isGlass -> Color(0xFFC4CCD8)
+            profile.isGlass -> Color(0xB8FFFFFF)
             profile.isNothing -> outline
             else -> outlineVariant
         }
@@ -151,7 +203,6 @@ data class TvPureGVisualScheme(
         get() = when {
             profile.isNothing && isDay -> Color(0xFFE4E4EA)
             profile.isNothing -> Color(0xFF1F1F25)
-            profile.isGlass && isDay -> Color(0xFFCBD4E1)
             else -> onSurface.copy(alpha = 0.12f)
         }
 

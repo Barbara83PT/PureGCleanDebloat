@@ -29,7 +29,7 @@ fun resolveGlassTvScheme(isDay: Boolean): TvPureGVisualScheme = if (!isDay) {
         primary = Color(0xFF99CBFF),
         onPrimary = Color(0xFF003354),
         primaryContainer = Color(0xFF0E6BA8),
-        onPrimaryContainer = Color(0xFFD5E8FF),
+        onPrimaryContainer = Color(0xFFFFFFFF),
         secondary = Color(0xFFB0C9E6),
         onSecondary = Color(0xFF193249),
         secondaryContainer = Color(0xFF334B63),
@@ -63,7 +63,7 @@ fun resolveGlassTvScheme(isDay: Boolean): TvPureGVisualScheme = if (!isDay) {
         itemFocusedBg = Color(0xF5FFFFFF),
         itemFocusedBorder = Color(0xFF7DD3FC),
         itemFocusedText = Color(0xFF111111),
-        focusSubtext = Color(0x9E111111),
+        focusSubtext = Color(0xB8111111),
     )
 } else {
     // Dia (Apple tvOS vidro translúcido claro)
@@ -81,7 +81,7 @@ fun resolveGlassTvScheme(isDay: Boolean): TvPureGVisualScheme = if (!isDay) {
         primary = Color(0xFF005284),
         onPrimary = Color(0xFFFFFFFF),
         primaryContainer = Color(0xFF0E6BA8),
-        onPrimaryContainer = Color(0xFFD5E8FF),
+        onPrimaryContainer = Color(0xFFFFFFFF),
         secondary = Color(0xFF48617A),
         onSecondary = Color(0xFFFFFFFF),
         secondaryContainer = Color(0xFFC6DFFD),
@@ -105,17 +105,17 @@ fun resolveGlassTvScheme(isDay: Boolean): TvPureGVisualScheme = if (!isDay) {
         borderWidth = 1.dp,
         activeAccent = Color(0xFF0E6BA8),
         onActiveAccent = Color(0xFFFFFFFF),
-        itemNormalBg = Color(0xFFE4E9F2),
-        itemNormalBorder = Color(0xFFBCC6D6),
+        itemNormalBg = Color(0xD6FFFFFF),
+        itemNormalBorder = Color(0x33191C20),
         itemNormalText = Color(0xFF1F2937),
         itemSelectedBg = Color(0xFF0E6BA8),
         itemSelectedBorder = Color(0x990284C7),
         itemSelectedText = Color(0xFFFFFFFF),
         // Foco Luminoso Branco tvOS com anel de foco uniforme entre todos os cartões Glass (Dia)
-        itemFocusedBg = Color(0xFFFFFFFF),
+        itemFocusedBg = Color(0xF0FFFFFF),
         itemFocusedBorder = Color(0xFF0284C7),
         itemFocusedText = Color(0xFF191C20),
-        focusSubtext = Color(0xFF404750),
+        focusSubtext = Color(0xFF333A44),
     )
 }
 

@@ -383,6 +383,7 @@ fun CleanYourTvAppScreen(
         onClose = onClose,
         sidebarFocusRequesters = sidebarFocusRequesters,
         activeContentFocusRequester = activeContentFocusRequester,
+        isInlineUpdatesOpen = showInlineUpdatesPane,
     ) {
         when (activeTab) {
             CompanionTab.CLEAN -> CleanTabContent(
@@ -551,6 +552,7 @@ private fun CleanTabContent(
 ) {
     val scheme = LocalPureGVisualScheme.current
     val ultraLight = LocalUltraLightMode.current
+    val isTopTabs = LocalCompanionIsTopTabsLayout.current
     val listState = rememberLazyListState()
 
     LaunchedEffect(activePreset) {
@@ -610,6 +612,13 @@ private fun CleanTabContent(
                 label = stringResource(R.string.companion_clean_refresh),
                 selected = false,
                 onClick = onRefresh,
+                modifier = if (isTopTabs) {
+                    Modifier.focusProperties {
+                        up = activeSidebarFocusRequester
+                    }
+                } else {
+                    Modifier
+                },
             )
 
             if (actualDisabledCount > 0) {
@@ -617,6 +626,13 @@ private fun CleanTabContent(
                     label = stringResource(R.string.companion_clean_restore_all, actualDisabledCount),
                     selected = false,
                     onClick = onRestoreAll,
+                    modifier = if (isTopTabs) {
+                        Modifier.focusProperties {
+                            up = activeSidebarFocusRequester
+                        }
+                    } else {
+                        Modifier
+                    },
                 )
             }
         }
@@ -624,7 +640,7 @@ private fun CleanTabContent(
         // 5 abas curtas e 100% disjuntas numa única linha horizontal com navegação D-Pad contínua
         LazyRow(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(if (scheme.profile.isNothing) 5.dp else 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (scheme.profile.isNothing || scheme.profile.isMaterial) 6.dp else 8.dp),
             contentPadding = PaddingValues(horizontal = 2.dp),
         ) {
             item(key = "preset_safe") {
@@ -642,7 +658,7 @@ private fun CleanTabContent(
                             },
                         )
                         .focusProperties {
-                            left = activeSidebarFocusRequester
+                            left = if (isTopTabs) FocusRequester.Cancel else activeSidebarFocusRequester
                         },
                 )
             }
@@ -835,7 +851,9 @@ private fun CategoryHeaderRow(
     onClick: () -> Unit,
 ) {
     val scheme = LocalPureGVisualScheme.current
-    val shape = RoundedCornerShape(scheme.controlRadius)
+    val isTopTabs = LocalCompanionIsTopTabsLayout.current
+    val rowRadius = if (scheme.profile.isMaterial) 18.dp else scheme.controlRadius
+    val shape = RoundedCornerShape(rowRadius)
     var isFocused by remember { mutableStateOf(false) }
 
     val checkState = when {
@@ -851,7 +869,7 @@ private fun CategoryHeaderRow(
             .padding(top = 6.dp)
             .onFocusChanged { isFocused = it.isFocused }
             .focusProperties {
-                left = activeSidebarFocusRequester
+                left = if (isTopTabs) FocusRequester.Cancel else activeSidebarFocusRequester
             },
         shape = ClickableSurfaceDefaults.shape(shape = shape),
         colors = TvFocusDefaults.cardColors(
@@ -886,8 +904,15 @@ private fun CategoryHeaderRow(
                 modifier = Modifier.weight(1f),
             )
             Text(
-                text = stringResource(R.string.companion_clean_category_count, selectedCount, totalCount),
-                style = MaterialTheme.typography.labelMedium,
+                text = if (scheme.profile.isNothing) {
+                    "[$selectedCount/$totalCount]"
+                } else {
+                    stringResource(R.string.companion_clean_category_count, selectedCount, totalCount)
+                },
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontFamily = if (scheme.profile.isNothing) scheme.labelFont else scheme.bodyFont,
+                    fontFeatureSettings = if (scheme.profile.isNothing) "tnum" else null,
+                ),
                 fontWeight = FontWeight.SemiBold,
                 color = countColor,
                 maxLines = 1,
@@ -905,7 +930,9 @@ private fun PackageCheckboxRow(
     onToggle: () -> Unit,
 ) {
     val scheme = LocalPureGVisualScheme.current
-    val shape = RoundedCornerShape(scheme.controlRadius)
+    val isTopTabs = LocalCompanionIsTopTabsLayout.current
+    val rowRadius = if (scheme.profile.isMaterial) 18.dp else scheme.controlRadius
+    val shape = RoundedCornerShape(rowRadius)
     var isFocused by remember { mutableStateOf(false) }
     val isStreaming = CleanCategoryCatalog.isStreamingItem(item)
     val isUnlisted = CleanCategoryCatalog.isUnlistedOutsideCleanYourTv(item)
@@ -954,7 +981,7 @@ private fun PackageCheckboxRow(
                 .weight(1f)
                 .onFocusChanged { isFocused = it.isFocused }
                 .focusProperties {
-                    left = activeSidebarFocusRequester
+                    left = if (isTopTabs) FocusRequester.Cancel else activeSidebarFocusRequester
                 },
             shape = ClickableSurfaceDefaults.shape(shape = shape),
             colors = TvFocusDefaults.cardColors(
@@ -1160,7 +1187,8 @@ private fun CleanFooterActionBar(
     onApply: () -> Unit,
 ) {
     val scheme = LocalPureGVisualScheme.current
-    val barShape = RoundedCornerShape(scheme.cardRadius)
+    val isTopTabs = LocalCompanionIsTopTabsLayout.current
+    val barShape = RoundedCornerShape(if (scheme.profile.isMaterial) 18.dp else scheme.cardRadius)
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -1169,10 +1197,14 @@ private fun CleanFooterActionBar(
             containerColor = scheme.surfaceContainerHigh,
             contentColor = scheme.onSurface,
         ),
-        border = Border(
-            border = BorderStroke(1.dp, scheme.sheetBorder),
-            shape = barShape,
-        ),
+        border = if (scheme.profile.isMaterial) {
+            Border.None
+        } else {
+            Border(
+                border = BorderStroke(1.dp, scheme.sheetBorder),
+                shape = barShape,
+            )
+        },
     ) {
         if (progress != null) {
             val fraction = if (progress.total > 0) {
@@ -1251,7 +1283,7 @@ private fun CleanFooterActionBar(
                             .focusProperties {
                                 down = FocusRequester.Cancel
                                 right = FocusRequester.Cancel
-                                left = activeSidebarFocusRequester
+                                left = if (isTopTabs) FocusRequester.Cancel else activeSidebarFocusRequester
                             },
                         shape = ClickableSurfaceDefaults.shape(shape = buttonShape),
                         colors = ClickableSurfaceDefaults.colors(
@@ -1409,6 +1441,7 @@ private fun HomeAndLauncherTabContent(
 ) {
     val scheme = LocalPureGVisualScheme.current
     val ultraLight = LocalUltraLightMode.current
+    val isTopTabs = LocalCompanionIsTopTabsLayout.current
     val listState = rememberLazyListState()
     val pinHomeSubtitleRes = CompanionUiHelpers.resolvePinHomeSubtitleRes(
         isPureGDefaultHome = state.isPureGDefaultHome,
@@ -1445,7 +1478,12 @@ private fun HomeAndLauncherTabContent(
                 modifier = Modifier
                     .focusRequester(firstFocusRequester)
                     .focusProperties {
-                        left = activeSidebarFocusRequester
+                        if (isTopTabs) {
+                            up = activeSidebarFocusRequester
+                            left = FocusRequester.Cancel
+                        } else {
+                            left = activeSidebarFocusRequester
+                        }
                     },
             )
         }
@@ -1458,7 +1496,7 @@ private fun HomeAndLauncherTabContent(
                 trailingText = stringResource(R.string.settings_restore_stock_action),
                 onClick = onOpenRestoreStock,
                 modifier = Modifier.focusProperties {
-                    left = activeSidebarFocusRequester
+                    left = if (isTopTabs) FocusRequester.Cancel else activeSidebarFocusRequester
                 },
             )
         }
@@ -1471,7 +1509,7 @@ private fun HomeAndLauncherTabContent(
                     accentColor = scheme.success,
                     onClick = onOpenLauncher,
                     modifier = Modifier.focusProperties {
-                        left = activeSidebarFocusRequester
+                        left = if (isTopTabs) FocusRequester.Cancel else activeSidebarFocusRequester
                     },
                 )
             }
@@ -1493,7 +1531,7 @@ private fun HomeAndLauncherTabContent(
                 accentColor = scheme.primary,
                 onClick = onGrantRestrictedSettings,
                 modifier = Modifier.focusProperties {
-                    left = activeSidebarFocusRequester
+                    left = if (isTopTabs) FocusRequester.Cancel else activeSidebarFocusRequester
                 },
             )
         }
@@ -1509,7 +1547,7 @@ private fun HomeAndLauncherTabContent(
                 accentColor = if (state.hasReadTvListings) scheme.success else scheme.primary,
                 onClick = onGrantTvListings,
                 modifier = Modifier.focusProperties {
-                    left = activeSidebarFocusRequester
+                    left = if (isTopTabs) FocusRequester.Cancel else activeSidebarFocusRequester
                 },
             )
         }
@@ -1521,7 +1559,7 @@ private fun HomeAndLauncherTabContent(
                 accentColor = scheme.tertiary,
                 onClick = onRepairRecovery,
                 modifier = Modifier.focusProperties {
-                    left = activeSidebarFocusRequester
+                    left = if (isTopTabs) FocusRequester.Cancel else activeSidebarFocusRequester
                 },
             )
         }
@@ -1544,6 +1582,7 @@ private fun AdbAndUpdatesTabContent(
 ) {
     val scheme = LocalPureGVisualScheme.current
     val ultraLight = LocalUltraLightMode.current
+    val isTopTabs = LocalCompanionIsTopTabsLayout.current
     val lastSync = remember(state.catalog.syncedAtMillis) {
         if (state.catalog.syncedAtMillis > 0L) {
             DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
@@ -1603,7 +1642,12 @@ private fun AdbAndUpdatesTabContent(
             modifier = Modifier
                 .focusRequester(firstFocusRequester)
                 .focusProperties {
-                    left = activeSidebarFocusRequester
+                    if (isTopTabs) {
+                        up = activeSidebarFocusRequester
+                        left = FocusRequester.Cancel
+                    } else {
+                        left = activeSidebarFocusRequester
+                    }
                 },
         )
         PureGActionRowCard(
@@ -1621,7 +1665,7 @@ private fun AdbAndUpdatesTabContent(
             },
             onClick = onTestAdb,
             modifier = Modifier.focusProperties {
-                left = activeSidebarFocusRequester
+                left = if (isTopTabs) FocusRequester.Cancel else activeSidebarFocusRequester
             },
         )
         PureGActionRowCard(
@@ -1635,7 +1679,7 @@ private fun AdbAndUpdatesTabContent(
             accentColor = scheme.primary,
             onClick = onSyncCatalog,
             modifier = Modifier.focusProperties {
-                left = activeSidebarFocusRequester
+                left = if (isTopTabs) FocusRequester.Cancel else activeSidebarFocusRequester
             },
         )
         PureGActionRowCard(
@@ -1648,7 +1692,7 @@ private fun AdbAndUpdatesTabContent(
             modifier = Modifier
                 .focusRequester(updatesEntryFocusRequester)
                 .focusProperties {
-                    left = activeSidebarFocusRequester
+                    left = if (isTopTabs) FocusRequester.Cancel else activeSidebarFocusRequester
                     down = FocusRequester.Cancel
                 },
         )

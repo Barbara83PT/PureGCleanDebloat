@@ -175,6 +175,8 @@ internal fun GitHubUpdaterInlinePane(
     val state by controller.uiState.collectAsStateWithLifecycle()
     val scheme = LocalPureGVisualScheme.current
     val ultraLight = LocalUltraLightMode.current
+    val isTopTabs = LocalCompanionIsTopTabsLayout.current
+    val isInlineLocked = LocalCompanionInlineUpdatesLocked.current
     val listState = rememberLazyListState()
 
     val backButtonFocusRequester = remember { FocusRequester() }
@@ -248,7 +250,15 @@ internal fun GitHubUpdaterInlinePane(
                 modifier = Modifier
                     .focusRequester(backButtonFocusRequester)
                     .focusProperties {
-                        left = activeSidebarFocusRequester
+                        if (isInlineLocked) {
+                            up = FocusRequester.Cancel
+                            left = FocusRequester.Cancel
+                        } else if (isTopTabs) {
+                            up = FocusRequester.Cancel
+                            left = FocusRequester.Cancel
+                        } else {
+                            left = activeSidebarFocusRequester
+                        }
                     },
             )
             Column(
@@ -370,7 +380,7 @@ private fun InlineUpdaterVersionHeader(
 ) {
     val scheme = LocalPureGVisualScheme.current
     val isNothing = scheme.profile.isNothing
-    val containerShape = RoundedCornerShape(scheme.cardRadius)
+    val containerShape = RoundedCornerShape(if (scheme.profile.isMaterial) 18.dp else scheme.cardRadius)
     val pillShape = RoundedCornerShape(if (isNothing) scheme.chipRadius else 999.dp)
 
     val currentFormatted = CompanionUpdatesPolicy.formatVersionTag(currentVersion)
@@ -385,11 +395,7 @@ private fun InlineUpdaterVersionHeader(
     }
 
     val cardBg = if (scheme.profile.isMaterial) scheme.surfaceContainerHigh else scheme.cardSurface
-    val cardBorder = if (scheme.profile.isMaterial) {
-        scheme.outlineVariant.copy(alpha = 0.45f)
-    } else {
-        scheme.sheetBorder
-    }
+    val cardBorder = if (scheme.profile.isMaterial) Color.Transparent else scheme.sheetBorder
 
     Column(
         modifier = Modifier
@@ -536,13 +542,9 @@ private fun InlineUpdaterUnifiedActionCard(
 ) {
     val scheme = LocalPureGVisualScheme.current
     val isNothing = scheme.profile.isNothing
-    val containerShape = RoundedCornerShape(scheme.cardRadius)
+    val containerShape = RoundedCornerShape(if (scheme.profile.isMaterial) 18.dp else scheme.cardRadius)
     val cardBg = if (scheme.profile.isMaterial) scheme.surfaceContainer else scheme.cardSurface
-    val cardBorder = if (scheme.profile.isMaterial) {
-        scheme.outlineVariant.copy(alpha = 0.45f)
-    } else {
-        scheme.sheetBorder
-    }
+    val cardBorder = if (scheme.profile.isMaterial) Color.Transparent else scheme.sheetBorder
 
     val activeStepIndex = when (state.phase) {
         UpdatePhase.IDLE -> -1
@@ -667,12 +669,12 @@ private fun InlineUpdaterUnifiedActionCard(
                 }
                 val dotFg = when {
                     isFailed -> scheme.onError
-                    isDone -> scheme.onPrimary
+                    isDone -> scheme.onSuccess
                     isCurrent -> scheme.onPrimary
                     else -> scheme.onSurfaceVariant
                 }
                 val labelColor = when {
-                    isFailed -> scheme.error
+                    isFailed -> scheme.readableErrorText
                     isCurrent || isDone -> scheme.onSurface
                     else -> scheme.onSurfaceVariant
                 }
@@ -815,7 +817,7 @@ private fun InlineUpdaterUnifiedActionCard(
                             fontFamily = scheme.bodyFont,
                             fontWeight = FontWeight.Medium,
                         ),
-                        color = if (hasError) scheme.error else scheme.onSurface,
+                        color = if (hasError) scheme.readableErrorText else scheme.onSurface,
                         maxLines = 3,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -913,8 +915,10 @@ private fun InlineUpdaterPermissionCard(
     activeSidebarFocusRequester: FocusRequester,
 ) {
     val scheme = LocalPureGVisualScheme.current
+    val isTopTabs = LocalCompanionIsTopTabsLayout.current
+    val isInlineLocked = LocalCompanionInlineUpdatesLocked.current
     val isNothing = scheme.profile.isNothing
-    val cardShape = RoundedCornerShape(scheme.cardRadius)
+    val cardShape = RoundedCornerShape(if (scheme.profile.isMaterial) 18.dp else scheme.cardRadius)
     val pillShape = RoundedCornerShape(if (isNothing) scheme.chipRadius else 999.dp)
     var isFocused by remember { mutableStateOf(false) }
 
@@ -924,7 +928,7 @@ private fun InlineUpdaterPermissionCard(
             .fillMaxWidth()
             .onFocusChanged { isFocused = it.isFocused }
             .focusProperties {
-                left = activeSidebarFocusRequester
+                left = if (isTopTabs || isInlineLocked) FocusRequester.Cancel else activeSidebarFocusRequester
             },
         shape = ClickableSurfaceDefaults.shape(shape = cardShape),
         colors = TvFocusDefaults.cardColors(
@@ -1034,13 +1038,9 @@ private fun InlineUpdaterNotesCard(
     notes: List<String>,
 ) {
     val scheme = LocalPureGVisualScheme.current
-    val shape = RoundedCornerShape(scheme.cardRadius)
+    val shape = RoundedCornerShape(if (scheme.profile.isMaterial) 18.dp else scheme.cardRadius)
     val cardBg = if (scheme.profile.isMaterial) scheme.surfaceContainer else scheme.cardSurface
-    val cardBorder = if (scheme.profile.isMaterial) {
-        scheme.outlineVariant.copy(alpha = 0.45f)
-    } else {
-        scheme.sheetBorder
-    }
+    val cardBorder = if (scheme.profile.isMaterial) Color.Transparent else scheme.sheetBorder
 
     Column(
         modifier = Modifier
