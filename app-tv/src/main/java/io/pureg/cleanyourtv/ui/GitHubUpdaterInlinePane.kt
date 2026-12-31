@@ -80,6 +80,7 @@ import java.util.Locale
 
 internal enum class CompanionBackAction {
     CLOSE_INLINE_UPDATES,
+    FOCUS_NAV_BAR,
     CLOSE_APP,
 }
 
@@ -87,12 +88,12 @@ internal object CompanionUpdatesPolicy {
     fun resolveBackAction(
         activeTabKey: String,
         isInlineUpdatesOpen: Boolean,
-    ): CompanionBackAction {
-        return if (activeTabKey == CleanYourTvBridgeContract.TAB_ADB && isInlineUpdatesOpen) {
+        isContentFocused: Boolean = false,
+    ): CompanionBackAction = when {
+        activeTabKey == CleanYourTvBridgeContract.TAB_ADB && isInlineUpdatesOpen ->
             CompanionBackAction.CLOSE_INLINE_UPDATES
-        } else {
-            CompanionBackAction.CLOSE_APP
-        }
+        isContentFocused -> CompanionBackAction.FOCUS_NAV_BAR
+        else -> CompanionBackAction.CLOSE_APP
     }
 
     fun canOfferUpdateAction(state: GitHubUpdaterUiState): Boolean {
@@ -250,10 +251,7 @@ internal fun GitHubUpdaterInlinePane(
                 modifier = Modifier
                     .focusRequester(backButtonFocusRequester)
                     .focusProperties {
-                        if (isInlineLocked) {
-                            up = FocusRequester.Cancel
-                            left = FocusRequester.Cancel
-                        } else if (isTopTabs) {
+                        if (isInlineLocked || isTopTabs) {
                             up = FocusRequester.Cancel
                             left = FocusRequester.Cancel
                         } else {
@@ -851,6 +849,7 @@ private fun InlineUpdaterUnifiedActionCard(
                         .focusProperties {
                             left = backButtonFocusRequester
                             up = backButtonFocusRequester
+                            down = FocusRequester.Cancel
                         },
                 )
             } else {

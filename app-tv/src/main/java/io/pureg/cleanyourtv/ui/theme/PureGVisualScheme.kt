@@ -174,27 +174,27 @@ data class TvPureGVisualScheme(
             else -> error
         }
 
-    /** Fundo recomendado para painéis/folhas alinhado a `ThemeSpec.kt` da PureG Launcher. */
+    /** Fundo recomendado para painéis/folhas alinhado a `GlassTvOs.kt` e `ThemeSpec.kt` da PureG Launcher v1.0.0.46. */
     val sheetSurface: Color
         get() = when {
-            profile.isGlass && !isDay -> Color(0x75121826)
-            profile.isGlass -> Color(0x9EFFFFFF)
+            profile.isGlass && !isDay -> Color(0xC2121826)
+            profile.isGlass -> Color(0xB8F4F7FC)
             else -> surfaceContainerLow.copy(alpha = 0.95f)
         }
 
     /** Fundo secundário para sub-cartões e superfícies em repouso (WCAG AA garantido). */
     val cardSurface: Color
         get() = when {
-            profile.isGlass && !isDay -> Color(0x8A182030)
-            profile.isGlass -> Color(0xDBECEEF3)
+            profile.isGlass && !isDay -> Color(0xB8182030)
+            profile.isGlass -> Color(0xD9FFFFFF)
             else -> surfaceContainer
         }
 
     /** Borda subtil para folhas (Glass especular fina; Nothing hairline técnica 1dp). */
     val sheetBorder: Color
         get() = when {
-            profile.isGlass && !isDay -> Color(0x24FFFFFF)
-            profile.isGlass -> Color(0xB8FFFFFF)
+            profile.isGlass && !isDay -> Color(0x2BFFFFFF)
+            profile.isGlass -> Color(0xA6FFFFFF)
             profile.isNothing -> outline
             else -> outlineVariant
         }
@@ -216,10 +216,10 @@ data class TvPureGVisualScheme(
             else -> Color(0xCC131314)
         }
 
-    /** Brilho especular `1.dp` no topo das superfícies Glass Cristal. */
+    /** Brilho especular `1.dp` no topo das superfícies Glass Cristal (alinhado a `GlassTvOs.kt`). */
     val glassTopSpecular: Color
         get() = if (profile.isGlass) {
-            if (isDay) Color(0xE6FFFFFF) else Color(0x3DFFFFFF)
+            if (isDay) Color(0xCCFFFFFF) else Color(0x3DFFFFFF)
         } else {
             Color.Transparent
         }

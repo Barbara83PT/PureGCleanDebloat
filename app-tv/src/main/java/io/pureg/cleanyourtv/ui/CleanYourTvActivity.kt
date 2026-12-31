@@ -1,8 +1,10 @@
 package io.pureg.cleanyourtv.ui
 
+import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.res.Configuration
 import android.os.Bundle
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.LaunchedEffect
@@ -28,6 +30,8 @@ class CleanYourTvActivity : ComponentActivity() {
     private val launcherThemeModeState = mutableStateOf("auto")
     private val ultraLightState = mutableStateOf(false)
     private val initialTabState = mutableStateOf(CleanYourTvBridgeContract.TAB_OVERVIEW)
+    private val backKeyInterceptor = CompanionBackKeyInterceptor()
+    private var backHandlerCallback: (() -> Boolean)? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -63,6 +67,7 @@ class CleanYourTvActivity : ComponentActivity() {
                     controller = controller,
                     updaterController = updaterController,
                     initialTabKey = initialTab,
+                    onRegisterBackHandler = { handler -> backHandlerCallback = handler },
                     onClose = { finish() },
                 )
             }
@@ -83,7 +88,27 @@ class CleanYourTvActivity : ComponentActivity() {
         controller.refreshSystemFlags()
     }
 
+    @SuppressLint("RestrictedApi")
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val handler = backHandlerCallback
+        if (handler != null) {
+            when (
+                backKeyInterceptor.onKeyEvent(
+                    keyCode = event.keyCode,
+                    action = event.action,
+                    repeatCount = event.repeatCount,
+                    onBackAction = handler,
+                )
+            ) {
+                CompanionBackKeyDecision.CONSUMED -> return true
+                CompanionBackKeyDecision.PASS_THROUGH -> Unit
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     override fun onDestroy() {
+        backHandlerCallback = null
         if (!isChangingConfigurations) {
             controller.releaseAdbConnectionIfIdle()
         }
@@ -125,6 +150,54 @@ class CleanYourTvActivity : ComponentActivity() {
             cfg.setLocale(locale)
             @Suppress("DEPRECATION")
             resources.updateConfiguration(cfg, resources.displayMetrics)
+        }
+    }
+}
+
+internal enum class CompanionBackKeyDecision {
+    PASS_THROUGH,
+    CONSUMED,
+}
+
+/**
+ * Interceta `KEYCODE_BACK` e `KEYCODE_ESCAPE` em `dispatchKeyEvent` (espelho de
+ * `ScreensaverBackKeyInterceptor` do PureG Launcher v1.0.0.46), impedindo que o
+ * Android 14 (API 34+) consuma o 1.º toque apenas para limpar o foco (`FOCUSED: NONE`)
+ * e evitando duplo disparo entre `ACTION_DOWN` e `ACTION_UP`.
+ */
+internal class CompanionBackKeyInterceptor {
+    private var consumedKeyCode: Int? = null
+
+    fun onKeyEvent(
+        keyCode: Int,
+        action: Int,
+        repeatCount: Int,
+        onBackAction: () -> Boolean,
+    ): CompanionBackKeyDecision {
+        if (keyCode != KeyEvent.KEYCODE_BACK && keyCode != KeyEvent.KEYCODE_ESCAPE) {
+            return CompanionBackKeyDecision.PASS_THROUGH
+        }
+        if (consumedKeyCode == keyCode) {
+            return when (action) {
+                KeyEvent.ACTION_DOWN -> CompanionBackKeyDecision.CONSUMED
+                KeyEvent.ACTION_UP -> {
+                    consumedKeyCode = null
+                    CompanionBackKeyDecision.CONSUMED
+                }
+                else -> CompanionBackKeyDecision.PASS_THROUGH
+            }
+        }
+        return when (action) {
+            KeyEvent.ACTION_DOWN -> {
+                if (repeatCount == 0 && onBackAction()) {
+                    consumedKeyCode = keyCode
+                    CompanionBackKeyDecision.CONSUMED
+                } else {
+                    CompanionBackKeyDecision.PASS_THROUGH
+                }
+            }
+            KeyEvent.ACTION_UP -> CompanionBackKeyDecision.PASS_THROUGH
+            else -> CompanionBackKeyDecision.PASS_THROUGH
         }
     }
 }

@@ -82,12 +82,39 @@ fun PureGTvDialog(
     onDismissRequest: () -> Unit,
     content: @Composable () -> Unit,
 ) {
+    var consumedBackDown by remember { mutableStateOf(false) }
     Dialog(
         onDismissRequest = onDismissRequest,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Box(
-            modifier = Modifier.padding(horizontal = 48.dp, vertical = 28.dp),
+            modifier = Modifier
+                .onPreviewKeyEvent { event ->
+                    val isBackKey = event.key == Key.Back ||
+                        event.key == Key.Escape ||
+                        event.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_BACK ||
+                        event.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_ESCAPE
+                    if (!isBackKey) return@onPreviewKeyEvent false
+                    when (event.type) {
+                        KeyEventType.KeyDown -> {
+                            if (event.nativeKeyEvent.repeatCount == 0) {
+                                consumedBackDown = true
+                                onDismissRequest()
+                            }
+                            consumedBackDown
+                        }
+                        KeyEventType.KeyUp -> {
+                            if (consumedBackDown) {
+                                consumedBackDown = false
+                                true
+                            } else {
+                                false
+                            }
+                        }
+                        else -> false
+                    }
+                }
+                .padding(horizontal = 48.dp, vertical = 28.dp),
             contentAlignment = Alignment.Center,
         ) {
             content()
@@ -222,10 +249,10 @@ fun PureGFilterChip(
         scale = TvFocusDefaults.chipScale(),
     ) {
         val isCompactNothing = compact && scheme.profile.isNothing
-        val isCompactMaterial = compact && scheme.profile.isMaterial
+        val isCompactMaterialOrGlass = compact && (scheme.profile.isMaterial || scheme.profile.isGlass)
         val horizontalPadding = when {
             isCompactNothing -> 8.dp
-            isCompactMaterial -> 10.dp
+            isCompactMaterialOrGlass -> 10.dp
             compact -> 12.dp
             else -> 16.dp
         }
@@ -234,7 +261,7 @@ fun PureGFilterChip(
             compact -> 8.dp
             else -> 9.dp
         }
-        val iconGap = if (isCompactNothing || isCompactMaterial) 4.dp else 6.dp
+        val iconGap = if (isCompactNothing || isCompactMaterialOrGlass) 4.dp else 6.dp
         Row(
             modifier = Modifier.padding(horizontal = horizontalPadding, vertical = verticalPadding),
             verticalAlignment = Alignment.CenterVertically,
@@ -251,17 +278,18 @@ fun PureGFilterChip(
                     imageVector = leadingIcon,
                     contentDescription = null,
                     tint = effectiveTint,
-                    modifier = Modifier.size(if (isCompactNothing || isCompactMaterial) 14.dp else 15.dp),
+                    modifier = Modifier.size(if (isCompactNothing || isCompactMaterialOrGlass) 14.dp else 15.dp),
                 )
             }
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelLarge.copy(
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                    fontSize = if (isCompactNothing || isCompactMaterial) 12.sp else MaterialTheme.typography.labelLarge.fontSize,
-                    letterSpacing = if (isCompactNothing || isCompactMaterial) 0.sp else MaterialTheme.typography.labelLarge.letterSpacing,
+                    fontSize = if (isCompactNothing || isCompactMaterialOrGlass) 12.sp else MaterialTheme.typography.labelLarge.fontSize,
+                    letterSpacing = if (isCompactNothing || isCompactMaterialOrGlass) 0.sp else MaterialTheme.typography.labelLarge.letterSpacing,
                 ),
                 maxLines = 1,
+                softWrap = false,
                 overflow = TextOverflow.Ellipsis,
             )
         }

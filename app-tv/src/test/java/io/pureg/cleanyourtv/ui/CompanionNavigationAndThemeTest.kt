@@ -69,19 +69,48 @@ class CompanionNavigationAndThemeTest {
     }
 
     @Test
-    fun `tecla BACK no subpainel inline de Atualizacoes regressa a Sistema e ADB sem fechar a app`() {
+    fun `tecla BACK segue politica 1x recuo em 3 niveis (Atualizacoes, Conteudo e Rail)`() {
+        // 1. Dentro de Atualizações (GitHub) -> fecha painel inline e regressa ao cartão
         assertEquals(
             CompanionBackAction.CLOSE_INLINE_UPDATES,
             CompanionUpdatesPolicy.resolveBackAction(
                 activeTabKey = CleanYourTvBridgeContract.TAB_ADB,
                 isInlineUpdatesOpen = true,
+                isContentFocused = true,
             ),
         )
+        assertEquals(
+            CompanionBackAction.CLOSE_INLINE_UPDATES,
+            CompanionUpdatesPolicy.resolveBackAction(
+                activeTabKey = CleanYourTvBridgeContract.TAB_ADB,
+                isInlineUpdatesOpen = true,
+                isContentFocused = false,
+            ),
+        )
+        // 2. Dentro do conteúdo da secção -> regressa à secção ativa na rail/tab
+        assertEquals(
+            CompanionBackAction.FOCUS_NAV_BAR,
+            CompanionUpdatesPolicy.resolveBackAction(
+                activeTabKey = CleanYourTvBridgeContract.TAB_OVERVIEW,
+                isInlineUpdatesOpen = false,
+                isContentFocused = true,
+            ),
+        )
+        assertEquals(
+            CompanionBackAction.FOCUS_NAV_BAR,
+            CompanionUpdatesPolicy.resolveBackAction(
+                activeTabKey = CleanYourTvBridgeContract.TAB_ADB,
+                isInlineUpdatesOpen = false,
+                isContentFocused = true,
+            ),
+        )
+        // 3. Na rail/tab principal -> sai limpo para o PureG Launcher
         assertEquals(
             CompanionBackAction.CLOSE_APP,
             CompanionUpdatesPolicy.resolveBackAction(
                 activeTabKey = CleanYourTvBridgeContract.TAB_ADB,
                 isInlineUpdatesOpen = false,
+                isContentFocused = false,
             ),
         )
         assertEquals(
@@ -89,6 +118,108 @@ class CompanionNavigationAndThemeTest {
             CompanionUpdatesPolicy.resolveBackAction(
                 activeTabKey = CleanYourTvBridgeContract.TAB_OVERVIEW,
                 isInlineUpdatesOpen = true,
+                isContentFocused = false,
+            ),
+        )
+    }
+
+    @Test
+    fun `CompanionBackKeyInterceptor consome 1x BACK e 1x ESCAPE sem duplo disparo`() {
+        val interceptor = CompanionBackKeyInterceptor()
+        var triggers = 0
+
+        // Tecla diferente passa diretamente
+        assertEquals(
+            CompanionBackKeyDecision.PASS_THROUGH,
+            interceptor.onKeyEvent(
+                keyCode = android.view.KeyEvent.KEYCODE_DPAD_DOWN,
+                action = android.view.KeyEvent.ACTION_DOWN,
+                repeatCount = 0,
+                onBackAction = {
+                    triggers += 1
+                    true
+                },
+            ),
+        )
+        assertEquals(0, triggers)
+
+        // 1.º toque BACK: DOWN dispara 1×, repeat e UP são apenas consumidos
+        assertEquals(
+            CompanionBackKeyDecision.CONSUMED,
+            interceptor.onKeyEvent(
+                keyCode = android.view.KeyEvent.KEYCODE_BACK,
+                action = android.view.KeyEvent.ACTION_DOWN,
+                repeatCount = 0,
+                onBackAction = {
+                    triggers += 1
+                    true
+                },
+            ),
+        )
+        assertEquals(1, triggers)
+        assertEquals(
+            CompanionBackKeyDecision.CONSUMED,
+            interceptor.onKeyEvent(
+                keyCode = android.view.KeyEvent.KEYCODE_BACK,
+                action = android.view.KeyEvent.ACTION_DOWN,
+                repeatCount = 1,
+                onBackAction = {
+                    triggers += 1
+                    true
+                },
+            ),
+        )
+        assertEquals(1, triggers)
+        assertEquals(
+            CompanionBackKeyDecision.CONSUMED,
+            interceptor.onKeyEvent(
+                keyCode = android.view.KeyEvent.KEYCODE_BACK,
+                action = android.view.KeyEvent.ACTION_UP,
+                repeatCount = 0,
+                onBackAction = {
+                    triggers += 1
+                    true
+                },
+            ),
+        )
+        assertEquals(1, triggers)
+
+        // Novo toque ESCAPE também dispara exatamente 1×
+        assertEquals(
+            CompanionBackKeyDecision.CONSUMED,
+            interceptor.onKeyEvent(
+                keyCode = android.view.KeyEvent.KEYCODE_ESCAPE,
+                action = android.view.KeyEvent.ACTION_DOWN,
+                repeatCount = 0,
+                onBackAction = {
+                    triggers += 1
+                    true
+                },
+            ),
+        )
+        assertEquals(2, triggers)
+        assertEquals(
+            CompanionBackKeyDecision.CONSUMED,
+            interceptor.onKeyEvent(
+                keyCode = android.view.KeyEvent.KEYCODE_ESCAPE,
+                action = android.view.KeyEvent.ACTION_UP,
+                repeatCount = 0,
+                onBackAction = {
+                    triggers += 1
+                    true
+                },
+            ),
+        )
+        assertEquals(2, triggers)
+
+        // Quando o handler devolve false (ex.: modal aberto), passa para a janela filha
+        assertEquals(
+            CompanionBackKeyDecision.PASS_THROUGH,
+            interceptor.onKeyEvent(
+                keyCode = android.view.KeyEvent.KEYCODE_BACK,
+                action = android.view.KeyEvent.ACTION_DOWN,
+                repeatCount = 0,
+                onBackAction = { false },
             ),
         )
     }
@@ -129,7 +260,7 @@ class CompanionNavigationAndThemeTest {
     }
 
     @Test
-    fun `medidas do shell e tokens dos 3 temas estao alinhados ao PureGLauncher v1_0_0_36`() {
+    fun `medidas do shell e tokens dos 3 temas estao alinhados ao PureGLauncher v1_0_0_46`() {
         assertEquals(48.dp, CompanionShellMetrics.OUTER_PADDING_HORIZONTAL)
         assertEquals(27.dp, CompanionShellMetrics.OUTER_PADDING_VERTICAL)
 
@@ -142,17 +273,17 @@ class CompanionNavigationAndThemeTest {
         assertEquals(26, CompanionShellMetrics.MATERIAL_HEADER_FONT_SIZE_SP)
         assertEquals(52.dp, CompanionShellMetrics.MATERIAL_NAV_MIN_HEIGHT)
 
-        // Glass — Ideia 3 · Vidro Puro
-        assertEquals(28.dp, CompanionShellMetrics.GLASS_SHEET_RADIUS)
-        assertEquals(780.dp, CompanionShellMetrics.GLASS_SHEET_MIN_WIDTH)
-        assertEquals(840.dp, CompanionShellMetrics.GLASS_SHEET_MAX_WIDTH)
-        assertEquals(22.dp, CompanionShellMetrics.GLASS_PANEL_RADIUS)
+        // Glass — 2 Painéis Flutuantes (espelho de GlassSettingsScreen final v1.0.0.46)
+        assertEquals(244.dp, CompanionShellMetrics.GLASS_RAIL_WIDTH)
+        assertEquals(16.dp, CompanionShellMetrics.GLASS_PANE_GAP)
+        assertEquals(26.dp, CompanionShellMetrics.GLASS_PANEL_RADIUS)
+        assertEquals(22.dp, CompanionShellMetrics.GLASS_CARD_RADIUS)
         assertEquals(16.dp, CompanionShellMetrics.GLASS_ROW_RADIUS)
+        assertEquals(22, CompanionShellMetrics.GLASS_HEADER_FONT_SIZE_SP)
 
-        // Nothing — Ideia 3 · Sinal Zero
+        // Nothing — Cartões mate 01–04 + Sinal Zero (zero dot-matrix)
         assertEquals(864.dp, CompanionShellMetrics.NOTHING_CONTENT_MAX_WIDTH)
-        assertEquals(42.dp, CompanionShellMetrics.NOTHING_TAB_MIN_HEIGHT)
-        assertEquals(2.dp, CompanionShellMetrics.NOTHING_HAIRLINE_HEIGHT)
+        assertEquals(40.dp, CompanionShellMetrics.NOTHING_TAB_MIN_HEIGHT)
         assertEquals(12.dp, CompanionShellMetrics.NOTHING_PANEL_RADIUS)
         assertEquals(8.dp, CompanionShellMetrics.NOTHING_CHIP_RADIUS)
 
@@ -168,7 +299,7 @@ class CompanionNavigationAndThemeTest {
     }
 
     @Test
-    fun `paridade exata de tokens Dia e Noite com ThemeSpec do PureGLauncher`() {
+    fun `paridade exata de tokens Dia e Noite com ThemeSpec e GlassTvOs do PureGLauncher v1_0_0_46`() {
         val matNight = resolveTvVisualScheme(TvPureGProfile.MATERIAL, isDay = false)
         val matDay = resolveTvVisualScheme(TvPureGProfile.MATERIAL, isDay = true)
         assertEquals(Color(0xFF131314), matNight.surface)
@@ -190,9 +321,9 @@ class CompanionNavigationAndThemeTest {
         assertEquals(Color(0xF5FFFFFF), glassNight.itemFocusedBg)
         assertEquals(Color(0xFF111111), glassNight.itemFocusedText)
         assertEquals(Color(0xB8111111), glassNight.focusSubtext)
-        assertEquals(Color(0x75121826), glassNight.sheetSurface)
-        assertEquals(Color(0x8A182030), glassNight.cardSurface)
-        assertEquals(Color(0x24FFFFFF), glassNight.sheetBorder)
+        assertEquals(Color(0xC2121826), glassNight.sheetSurface)
+        assertEquals(Color(0xB8182030), glassNight.cardSurface)
+        assertEquals(Color(0x2BFFFFFF), glassNight.sheetBorder)
         assertEquals(Color(0x3DFFFFFF), glassNight.glassTopSpecular)
         assertEquals(Color(0xFF30D158), glassNight.success)
         assertEquals(Color(0xFF052E16), glassNight.onSuccess)
@@ -204,10 +335,10 @@ class CompanionNavigationAndThemeTest {
         assertEquals(Color(0xF0FFFFFF), glassDay.itemFocusedBg)
         assertEquals(Color(0xFF191C20), glassDay.itemFocusedText)
         assertEquals(Color(0xFF333A44), glassDay.focusSubtext)
-        assertEquals(Color(0x9EFFFFFF), glassDay.sheetSurface)
-        assertEquals(Color(0xDBECEEF3), glassDay.cardSurface)
-        assertEquals(Color(0xB8FFFFFF), glassDay.sheetBorder)
-        assertEquals(Color(0xE6FFFFFF), glassDay.glassTopSpecular)
+        assertEquals(Color(0xB8F4F7FC), glassDay.sheetSurface)
+        assertEquals(Color(0xD9FFFFFF), glassDay.cardSurface)
+        assertEquals(Color(0xA6FFFFFF), glassDay.sheetBorder)
+        assertEquals(Color(0xCCFFFFFF), glassDay.glassTopSpecular)
         assertEquals(Color(0xFF30D158), glassDay.success)
         assertEquals(Color(0xFF052E16), glassDay.onSuccess)
 
@@ -216,6 +347,7 @@ class CompanionNavigationAndThemeTest {
         assertEquals(Color(0xFF0B0B0D), nothingNight.surface)
         assertEquals(Color(0xFFD71921), nothingNight.primary)
         assertEquals(Color(0xFFF4F4F6), nothingNight.onSurface)
+        assertEquals(Color(0xFF121215), nothingNight.surfaceContainerLow)
         assertEquals(Color(0xFFF4F4F6), nothingNight.itemFocusedBg)
         assertEquals(Color(0xFF0B0B0D), nothingNight.itemFocusedText)
         assertEquals(Color(0xFFF4F4F6), nothingNight.success)
@@ -224,6 +356,7 @@ class CompanionNavigationAndThemeTest {
 
         assertEquals(Color(0xFFF2F2F4), nothingDay.surface)
         assertEquals(Color(0xFF111114), nothingDay.onSurface)
+        assertEquals(Color(0xFFFFFFFF), nothingDay.surfaceContainer)
         assertEquals(Color(0xFF111114), nothingDay.itemFocusedBg)
         assertEquals(Color(0xFFF2F2F4), nothingDay.itemFocusedText)
         assertEquals(Color(0xFF111114), nothingDay.success)
@@ -452,6 +585,7 @@ class CompanionNavigationAndThemeTest {
             for (isDay in listOf(false, true)) {
                 val scheme = resolveTvVisualScheme(profile = profile, isDay = isDay)
                 val dotColor = CompanionNothingChrome.resolveLauncherStatusDotColor(scheme)
+                assertEquals(Color(0xFF22C55E), dotColor)
                 assertNotEquals(Color(0xFFD71921), dotColor)
                 assertTrue(
                     "Ponto Launcher OK deve ser verde em $profile (isDay=$isDay)",
@@ -474,12 +608,13 @@ class CompanionNavigationAndThemeTest {
     }
 
     @Test
-    fun `contrato estrutural dos 3 novos shells, D-Pad do Updater e invariantes`() {
+    fun `contrato estrutural dos 3 novos shells, D-Pad do Updater, fix 1x BACK e invariantes`() {
         val shellSrc = appSourceFile("src/main/java/io/pureg/cleanyourtv/ui/CompanionThemedShell.kt").readText()
         val componentsSrc = appSourceFile("src/main/java/io/pureg/cleanyourtv/ui/components/CompanionComponents.kt").readText()
         val updaterSrc = appSourceFile("src/main/java/io/pureg/cleanyourtv/ui/GitHubUpdaterInlinePane.kt").readText()
         val monitorSrc = appSourceFile("src/main/java/io/pureg/cleanyourtv/ui/LiveMonitorSection.kt").readText()
         val screenSrc = appSourceFile("src/main/java/io/pureg/cleanyourtv/ui/CleanYourTvAppScreen.kt").readText()
+        val activitySrc = appSourceFile("src/main/java/io/pureg/cleanyourtv/ui/CleanYourTvActivity.kt").readText()
 
         // 1. Material — Ideia 1 · Tonal Fluido (rail 272.dp/24.dp, gap 20.dp, header 26.sp, ícones circulares 40.dp)
         assertTrue(shellSrc.contains("CompanionShellMetrics.MATERIAL_RAIL_WIDTH"))
@@ -488,22 +623,27 @@ class CompanionNavigationAndThemeTest {
         assertTrue(componentsSrc.contains("if (scheme.profile.isMaterial) CircleShape"))
         assertTrue(componentsSrc.contains("scheme.profile.isMaterial -> 18.dp"))
 
-        // 2. Nothing — Ideia 3 · Sinal Zero (tabs horizontais 01–04, hairline 2.dp #D71921, zero dot-matrix)
+        // 2. Nothing — Cartões mate 01–04 com borda 1.dp, ponto #D71921 à esquerda, bloco estado mate 1.dp, zero dot-matrix
         assertTrue(shellSrc.contains("NothingTopTab("))
+        assertTrue(shellSrc.contains("val matteCardBg = if (scheme.isDay) scheme.surfaceContainer else scheme.surfaceContainerLow"))
+        assertTrue(shellSrc.contains("if (selected) {"))
+        assertTrue(shellSrc.contains(".background(accentRed, CircleShape)"))
         assertTrue(shellSrc.contains("CompanionShellMetrics.NOTHING_CONTENT_MAX_WIDTH"))
-        assertTrue(shellSrc.contains("CompanionShellMetrics.NOTHING_HAIRLINE_HEIGHT"))
         assertFalse(shellSrc.contains("DotMatrix", ignoreCase = true))
         assertFalse(shellSrc.contains("NothingSidebarNav"))
 
-        // 3. Glass — Ideia 3 · Vidro Puro (folha única 28.dp com tabs pill no topo + cápsula de estado)
-        assertTrue(shellSrc.contains("GlassTopNavPill("))
-        assertTrue(shellSrc.contains("CompanionShellMetrics.GLASS_SHEET_RADIUS"))
-        assertTrue(shellSrc.contains("CompanionShellMetrics.GLASS_SHEET_MAX_WIDTH"))
-        assertFalse(shellSrc.contains("GlassSidebarNavPill("))
+        // 3. Glass — 2 Painéis Flutuantes (rail 244.dp + painel largo, radius 26.dp, White Focus Pill 999.dp)
+        assertTrue(shellSrc.contains("GlassSidebarNavPill("))
+        assertTrue(shellSrc.contains("CompanionShellMetrics.GLASS_RAIL_WIDTH"))
+        assertTrue(shellSrc.contains("CompanionShellMetrics.GLASS_PANEL_RADIUS"))
+        assertTrue(shellSrc.contains("CompanionShellMetrics.GLASS_PANE_GAP"))
+        assertTrue(shellSrc.contains("val isTopTabs = scheme.profile.isNothing"))
+        assertFalse(shellSrc.contains("GlassTopNavPill("))
 
-        // 4. autoSelectOnFocus nas 4 secções + contenção D-Pad do painel inline de Atualizações
+        // 4. autoSelectOnFocus nas 4 secções + contenção D-Pad do painel inline de Atualizações nos 3 temas
         assertTrue(shellSrc.contains(".autoSelectOnFocus("))
-        assertTrue(shellSrc.contains("if (isInlineUpdatesOpen)"))
+        assertTrue(shellSrc.contains("LocalCompanionInlineUpdatesLocked provides isInlineUpdatesOpen"))
+        assertTrue(shellSrc.contains("canFocus = !isInlineUpdatesOpen"))
         assertTrue(shellSrc.contains("canFocus = false"))
         assertTrue(updaterSrc.contains("LocalCompanionInlineUpdatesLocked"))
         assertTrue(updaterSrc.contains("up = FocusRequester.Cancel"))
@@ -514,6 +654,15 @@ class CompanionNavigationAndThemeTest {
         assertTrue(monitorSrc.contains("scale = ClickableSurfaceDefaults.scale(focusedScale = 1.0f, pressedScale = 1.0f)"))
         assertTrue(screenSrc.contains("Google TV (launcherx / setupwraith)"))
         assertTrue(screenSrc.contains("isInlineUpdatesOpen = showInlineUpdatesPane"))
+
+        // 6. Fix 1× BACK Android 14 (onPreviewKeyEvent + dispatchKeyEvent + guarda anti duplo disparo + diálogos)
+        assertTrue(activitySrc.contains("override fun dispatchKeyEvent(event: KeyEvent)"))
+        assertTrue(activitySrc.contains("CompanionBackKeyInterceptor"))
+        assertTrue(screenSrc.contains("onPreviewKeyEvent"))
+        assertTrue(screenSrc.contains("CompanionBackAction.FOCUS_NAV_BAR"))
+        assertTrue(screenSrc.contains("onContentFocusChange = { focused -> isContentFocused = focused }"))
+        assertTrue(screenSrc.contains("LaunchedEffect(initialTabKey)"))
+        assertTrue(componentsSrc.contains(".onPreviewKeyEvent"))
     }
 
     @Test

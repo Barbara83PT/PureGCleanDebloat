@@ -1,5 +1,6 @@
 package io.pureg.cleanyourtv.ui
 
+import android.os.SystemClock
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
@@ -36,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -51,6 +53,11 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
@@ -147,6 +154,7 @@ fun CleanYourTvAppScreen(
     controller: CleanYourTvController,
     updaterController: GitHubUpdaterController,
     initialTabKey: String = CleanYourTvBridgeContract.TAB_OVERVIEW,
+    onRegisterBackHandler: ((() -> Boolean)?) -> Unit = {},
     onClose: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -190,6 +198,12 @@ fun CleanYourTvAppScreen(
     var showRestoreStockDialog by remember { mutableStateOf(false) }
     var showInlineUpdatesPane by remember { mutableStateOf(false) }
     var restoreUpdatesEntryFocus by remember { mutableStateOf(false) }
+    var restoreAdbWizardEntryFocus by remember { mutableStateOf(false) }
+    var restoreStockEntryFocus by remember { mutableStateOf(false) }
+    var restoreDangerEntryFocus by remember { mutableStateOf(false) }
+    var isContentFocused by remember { mutableStateOf(false) }
+    var lastBackHandledUptimeMs by remember { mutableLongStateOf(0L) }
+    var consumedBackDown by remember { mutableStateOf(false) }
     var pendingDangerBatch by remember { mutableStateOf<Pair<Map<String, Boolean>, Int>?>(null) }
     val sidebarFocusRequesters = remember {
         CompanionNavItems.associate { it.key to FocusRequester() }
@@ -198,10 +212,13 @@ fun CleanYourTvAppScreen(
     val cleanActiveTabFocusRequester = remember { FocusRequester() }
     val monitorFirstFocusRequester = remember { FocusRequester() }
     val homeFirstFocusRequester = remember { FocusRequester() }
+    val restoreStockFocusRequester = remember { FocusRequester() }
     val adbFirstFocusRequester = remember { FocusRequester() }
     val inlineUpdatesFirstFocusRequester = remember { FocusRequester() }
     val updatesEntryFocusRequester = remember { FocusRequester() }
     val adbScrollState = rememberScrollState()
+
+    val hasModalOpen = showAdbWizardDialog || showRestoreStockDialog || pendingDangerBatch != null
 
     val activeSidebarFocusRequester = sidebarFocusRequesters[activeTab.key] ?: primaryFocusRequester
     val activeContentFocusRequester = when (activeTab) {
@@ -220,13 +237,70 @@ fun CleanYourTvAppScreen(
         restoreUpdatesEntryFocus = true
     }
 
-    BackHandler(
-        enabled = CompanionUpdatesPolicy.resolveBackAction(
-            activeTabKey = activeTab.key,
-            isInlineUpdatesOpen = showInlineUpdatesPane,
-        ) == CompanionBackAction.CLOSE_INLINE_UPDATES,
-    ) {
-        handleBackFromInlineUpdates()
+    fun handleCompanionBack(): Boolean {
+        if (hasModalOpen) return false
+        val now = SystemClock.uptimeMillis()
+        if (now - lastBackHandledUptimeMs in 0L..120L) return true
+        return when (
+            CompanionUpdatesPolicy.resolveBackAction(
+                activeTabKey = activeTab.key,
+                isInlineUpdatesOpen = showInlineUpdatesPane,
+                isContentFocused = isContentFocused,
+            )
+        ) {
+            CompanionBackAction.CLOSE_INLINE_UPDATES -> {
+                lastBackHandledUptimeMs = now
+                handleBackFromInlineUpdates()
+                true
+            }
+            CompanionBackAction.FOCUS_NAV_BAR -> {
+                lastBackHandledUptimeMs = now
+                isContentFocused = false
+                runCatching { activeSidebarFocusRequester.requestFocus() }
+                true
+            }
+            CompanionBackAction.CLOSE_APP -> {
+                lastBackHandledUptimeMs = now
+                isContentFocused = false
+                onClose()
+                true
+            }
+        }
+    }
+
+    DisposableEffect(onRegisterBackHandler, activeTab, showInlineUpdatesPane, isContentFocused, hasModalOpen) {
+        onRegisterBackHandler { handleCompanionBack() }
+        onDispose { onRegisterBackHandler(null) }
+    }
+
+    BackHandler(enabled = !hasModalOpen) {
+        handleCompanionBack()
+    }
+
+    val backPreviewModifier = Modifier.onPreviewKeyEvent { keyEvent ->
+        if (hasModalOpen) return@onPreviewKeyEvent false
+        val isBackKey = keyEvent.key == Key.Back ||
+            keyEvent.key == Key.Escape ||
+            keyEvent.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_BACK ||
+            keyEvent.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_ESCAPE
+        if (!isBackKey) return@onPreviewKeyEvent false
+        when (keyEvent.type) {
+            KeyEventType.KeyDown -> {
+                if (keyEvent.nativeKeyEvent.repeatCount == 0) {
+                    consumedBackDown = handleCompanionBack()
+                }
+                consumedBackDown
+            }
+            KeyEventType.KeyUp -> {
+                if (consumedBackDown) {
+                    consumedBackDown = false
+                    true
+                } else {
+                    false
+                }
+            }
+            else -> false
+        }
     }
 
     val actualDisabledCount = remember(state.allPackages) {
@@ -246,8 +320,35 @@ fun CleanYourTvAppScreen(
         }
     }
 
-    LaunchedEffect(Unit) {
-        runCatching { primaryFocusRequester.requestFocus() }
+    LaunchedEffect(initialTabKey) {
+        val targetTab = CompanionTab.fromKey(initialTabKey)
+        val targetRequester = sidebarFocusRequesters[targetTab.key] ?: primaryFocusRequester
+        withFrameNanos { }
+        runCatching { targetRequester.requestFocus() }
+    }
+
+    LaunchedEffect(restoreAdbWizardEntryFocus) {
+        if (restoreAdbWizardEntryFocus) {
+            withFrameNanos { }
+            runCatching { adbFirstFocusRequester.requestFocus() }
+            restoreAdbWizardEntryFocus = false
+        }
+    }
+
+    LaunchedEffect(restoreStockEntryFocus) {
+        if (restoreStockEntryFocus) {
+            withFrameNanos { }
+            runCatching { restoreStockFocusRequester.requestFocus() }
+            restoreStockEntryFocus = false
+        }
+    }
+
+    LaunchedEffect(restoreDangerEntryFocus) {
+        if (restoreDangerEntryFocus) {
+            withFrameNanos { }
+            runCatching { cleanActiveTabFocusRequester.requestFocus() }
+            restoreDangerEntryFocus = false
+        }
     }
 
     // Aviso discreto de atualização disponível detetada pelo auto-check do arranque (1x por sessão)
@@ -377,6 +478,7 @@ fun CleanYourTvAppScreen(
             val nextTab = CompanionTab.fromKey(key)
             if (nextTab != activeTab) {
                 showInlineUpdatesPane = false
+                isContentFocused = false
             }
             activeTab = nextTab
         },
@@ -384,6 +486,8 @@ fun CleanYourTvAppScreen(
         sidebarFocusRequesters = sidebarFocusRequesters,
         activeContentFocusRequester = activeContentFocusRequester,
         isInlineUpdatesOpen = showInlineUpdatesPane,
+        onContentFocusChange = { focused -> isContentFocused = focused },
+        modifier = backPreviewModifier,
     ) {
         when (activeTab) {
             CompanionTab.CLEAN -> CleanTabContent(
@@ -448,6 +552,7 @@ fun CleanYourTvAppScreen(
             CompanionTab.HOME -> HomeAndLauncherTabContent(
                 state = state,
                 firstFocusRequester = homeFirstFocusRequester,
+                restoreStockFocusRequester = restoreStockFocusRequester,
                 activeSidebarFocusRequester = activeSidebarFocusRequester,
                 onPinPuregHome = { controller.pinPureGAsHomeLauncher() },
                 onRepairRecovery = { controller.repairRecoveryConflictNow() },
@@ -503,7 +608,10 @@ fun CleanYourTvAppScreen(
             onTestConnection = { controller.testConnection() },
             onDiscoverWireless = { controller.discoverWirelessPorts() },
             onPairWireless = { port, code -> controller.pairWireless(port, code) },
-            onDismiss = { showAdbWizardDialog = false },
+            onDismiss = {
+                showAdbWizardDialog = false
+                restoreAdbWizardEntryFocus = true
+            },
         )
     }
 
@@ -514,9 +622,13 @@ fun CleanYourTvAppScreen(
             onKeepOptimizationsAndRestore = { controller.restoreStockLauncher(reactivateAll = false) },
             onFallbackPicker = {
                 showRestoreStockDialog = false
+                restoreStockEntryFocus = true
                 LauncherCompanionLocator.openDefaultHomePicker(context)
             },
-            onDismiss = { showRestoreStockDialog = false },
+            onDismiss = {
+                showRestoreStockDialog = false
+                restoreStockEntryFocus = true
+            },
         )
     }
 
@@ -525,9 +637,13 @@ fun CleanYourTvAppScreen(
             unlistedCount = unlistedCount,
             onConfirm = {
                 pendingDangerBatch = null
+                restoreDangerEntryFocus = true
                 controller.applyCustomChanges(desiredMap)
             },
-            onDismiss = { pendingDangerBatch = null },
+            onDismiss = {
+                pendingDangerBatch = null
+                restoreDangerEntryFocus = true
+            },
         )
     }
 }
@@ -640,7 +756,7 @@ private fun CleanTabContent(
         // 5 abas curtas e 100% disjuntas numa única linha horizontal com navegação D-Pad contínua
         LazyRow(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(if (scheme.profile.isNothing || scheme.profile.isMaterial) 6.dp else 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             contentPadding = PaddingValues(horizontal = 2.dp),
         ) {
             item(key = "preset_safe") {
@@ -1430,6 +1546,7 @@ private fun UnlistedDangerConfirmDialog(
 private fun HomeAndLauncherTabContent(
     state: CleanYourTvUiState,
     firstFocusRequester: FocusRequester,
+    restoreStockFocusRequester: FocusRequester,
     activeSidebarFocusRequester: FocusRequester,
     onPinPuregHome: () -> Unit,
     onRepairRecovery: () -> Unit,
@@ -1495,9 +1612,11 @@ private fun HomeAndLauncherTabContent(
                 accentColor = scheme.primary,
                 trailingText = stringResource(R.string.settings_restore_stock_action),
                 onClick = onOpenRestoreStock,
-                modifier = Modifier.focusProperties {
-                    left = if (isTopTabs) FocusRequester.Cancel else activeSidebarFocusRequester
-                },
+                modifier = Modifier
+                    .focusRequester(restoreStockFocusRequester)
+                    .focusProperties {
+                        left = if (isTopTabs) FocusRequester.Cancel else activeSidebarFocusRequester
+                    },
             )
         }
         if (state.verifiedLauncherPackage != null) {
